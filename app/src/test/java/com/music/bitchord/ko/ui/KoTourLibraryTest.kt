@@ -2,6 +2,7 @@ package com.music.bitchord.ko.ui
 
 import com.music.bitchord.ko.koDetailEmptyFlags
 import com.music.bitchord.ui.replay.gapBefore
+import com.music.bitchord.ui.replay.spacedEnd
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +32,13 @@ class KoTourLibraryTest {
         assertEquals(" ", gapBefore(""))
     }
 
+    // review: the first fix drew only the gap, so every card lost its "…빠졌습니다." end.
+    @Test
+    fun `a card's last run is the end itself behind its gap`() {
+        assertEquals("에 푹 빠졌습니다.", spacedEnd("에 푹 빠졌습니다."))
+        assertEquals(" held your attention.", spacedEnd("held your attention."))
+    }
+
     @Test
     fun `every card's last run takes its gap from the end itself`() {
         val model = source(replayModel)
@@ -38,7 +46,7 @@ class KoTourLibraryTest {
             val at = model.indexOf("R.string.$end)")
             assertTrue("$end is still read", at >= 0)
             val line = model.substring(model.lastIndexOf('\n', at) + 1, model.indexOf('\n', at))
-            assertTrue("$end has no gap chosen for it: $line", line.trimStart().startsWith("gapBefore("))
+            assertTrue("$end is not drawn with its gap: $line", line.trimStart().startsWith("spacedEnd("))
         }
     }
 

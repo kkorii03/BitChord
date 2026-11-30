@@ -105,6 +105,16 @@ class AppleSubtitleTest {
         assertFalse(isSubtitleTally("50 Cent"))
     }
 
+    // review: the album header filters every part through the tally test now.
+    @Test
+    fun aBandNamedForALengthIsNotATally() {
+        assertFalse(isSubtitleTally("5 Seconds of Summer"))
+        assertFalse(isSubtitleTally("30 Seconds to Mars"))
+        assertEquals("5 Seconds of Summer", appleSubtitleCredit("Album • 5 Seconds of Summer • 2018"))
+        assertTrue(isSubtitleTally("45 minutes"))
+        assertTrue(isSubtitleTally("1 hour, 5 minutes"))
+    }
+
     // tour1201 library-4: a playlist header drew "장재훈, 트랙 73개" over "플레이리스트 · 73곡".
     @Test
     fun aKoreanTrackCountIsATallyNotAName() {

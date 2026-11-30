@@ -138,6 +138,9 @@ private fun runs(vararg parts: Pair<String, Boolean>): List<HeadlineRun> =
  */
 internal fun gapBefore(end: String): String = if (end.firstOrNull() in KO_PARTICLE_START) "" else " "
 
+/** A card's last run: the end itself, behind the gap [gapBefore] chose for it. */
+internal fun spacedEnd(end: String): String = gapBefore(end) + end
+
 private val KO_PARTICLE_START = setOf('에', '의', '이', '으', '로', '을', '를', '은', '는', '가', '와', '과')
 
 /** The sentence at the top of [page]. */
@@ -146,7 +149,7 @@ fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<H
         context.getString(R.string.replay_intro_start) to false,
         " " to false,
         "Replay" to true,
-        gapBefore(context.getString(R.string.replay_intro_end)) to false,
+        spacedEnd(context.getString(R.string.replay_intro_end)) to false,
     )
     ReplayStoryPage.MINUTES -> runs(
         context.getString(R.string.replay_minutes_start) to false,
@@ -163,25 +166,25 @@ fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<H
         context.getString(R.string.replay_songs_start) to false,
         " " to false,
         context.replayCount(totalPlays, R.plurals.replay_song_count) to true,
-        gapBefore(if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_songs_end_week) else context.getString(R.string.replay_songs_end)) to false,
+        spacedEnd(if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_songs_end_week) else context.getString(R.string.replay_songs_end)) to false,
     )
     ReplayStoryPage.ARTISTS -> runs(
         (if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_artist_start_week) else context.getString(R.string.replay_artist_start)) to false,
         " " to false,
         context.getString(R.string.replay_artist_focus) to true,
-        gapBefore(context.getString(R.string.replay_artist_end)) to false,
+        spacedEnd(context.getString(R.string.replay_artist_end)) to false,
     )
     ReplayStoryPage.ALBUMS -> runs(
         context.getString(R.string.replay_album_start) to false,
         " " to false,
         context.getString(R.string.replay_album_focus) to true,
-        gapBefore(context.getString(R.string.replay_album_end)) to false,
+        spacedEnd(context.getString(R.string.replay_album_end)) to false,
     )
     ReplayStoryPage.GENRES -> runs(
         context.getString(R.string.replay_genre_start) to false,
         " " to false,
         context.getString(R.string.replay_genre_focus) to true,
-        gapBefore(context.getString(R.string.replay_genre_end)) to false,
+        spacedEnd(context.getString(R.string.replay_genre_end)) to false,
     )
     ReplayStoryPage.HABITS -> runs(
         context.getString(R.string.replay_habits_start) to false,

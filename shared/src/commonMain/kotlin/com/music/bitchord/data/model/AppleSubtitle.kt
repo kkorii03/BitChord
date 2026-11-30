@@ -114,8 +114,10 @@ private val YEAR = Regex("""(?:19|20)\d{2}(?:년|年)?""")
  * counting one of the words YouTube counts with.
  */
 private val TALLY = Regex(
-    """[\d.,]+\s*[KMB]?\s*(plays|views|likes|subscribers|listeners|songs|tracks|""" +
-        """hours?|minutes?|seconds?)\b.*""" +
+    """[\d.,]+\s*[KMB]?\s*(plays|views|likes|subscribers|listeners|songs|tracks)\b.*""" +
+        // A length is a tally only when nothing but more of it follows: "5 Seconds of Summer"
+        // and "30 Seconds to Mars" are names, and the album header now drops tallies.
+        """|[\d.,]+\s*(hours?|minutes?|seconds?)\b(?:[\s,]+(?:and\s+)?[\d.,].*)?""" +
         """|(?:재생|조회수|좋아요|구독자|월간\s*시청자|트랙|노래)\s*[\d.,]+\s*[천만억]?\s*(?:회|명|개|곡)?.*""" +
         """|[\d.,]+\s*[천만억]?\s*(?:회|곡|시간|분|초|명)(?:\s.*)?""",
     RegexOption.IGNORE_CASE,
