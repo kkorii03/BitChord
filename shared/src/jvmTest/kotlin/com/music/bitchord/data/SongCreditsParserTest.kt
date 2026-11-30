@@ -2,6 +2,7 @@ package com.music.bitchord.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.serialization.json.Json
 
 class SongCreditsParserTest {
@@ -91,6 +92,47 @@ class SongCreditsParserTest {
         val endpoint = SongInfoRepository.findCreditsEndpoint(next, "abcdefghijk")
 
         assertEquals("MPTC_x", (endpoint?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content)
+    }
+
+    /**
+     * [KO] tour1201: in a radio `next` answer the playing row has no credits item but the next
+     * row does. That page is the other song's credits; it used to be shown for this one.
+     */
+    @Test
+    fun anotherRadioRowsCreditsAreNotThisSongs() {
+        val next = Json.parseToJsonElement(
+            """
+            {
+              "contents": {
+                "playlistPanelRenderer": {
+                  "contents": [
+                    {"playlistPanelVideoRenderer": {
+                      "videoId": "aaaaaaaaaaa",
+                      "menu": {"menuRenderer": {"items": [
+                        {"menuNavigationItemRenderer":{"text":{"runs":[{"text":"Go to album"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_a"}}}}
+                      ]}}
+                    }},
+                    {"playlistPanelVideoRenderer": {
+                      "videoId": "bbbbbbbbbbb",
+                      "menu": {"menuRenderer": {"items": [
+                        {"menuNavigationItemRenderer":{"text":{"runs":[{"text":"View song credits"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"MPTC_other","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_TRACK_CREDITS"}}}}}}
+                      ]}}
+                    }}
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        assertNull(SongInfoRepository.findCreditsEndpoint(next, "aaaaaaaaaaa"))
+        // A song the radio does not list at all gets nobody's credits either.
+        assertNull(SongInfoRepository.findCreditsEndpoint(next, "ccccccccccc"))
+        // The row that owns the item still finds it.
+        assertEquals(
+            "MPTC_other",
+            (SongInfoRepository.findCreditsEndpoint(next, "bbbbbbbbbbb")?.get("browseId") as? kotlinx.serialization.json.JsonPrimitive)?.content,
+        )
     }
 
     @Test

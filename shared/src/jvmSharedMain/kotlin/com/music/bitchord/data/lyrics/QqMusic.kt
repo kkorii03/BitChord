@@ -50,8 +50,30 @@ object QqMusic {
         if (xml.length > MAX_LYRIC_BODY) return@withContext null
         val hex = cdataHex(xml) ?: return@withContext null
         val document = QrcCipher.decryptHex(hex) ?: return@withContext null
-        runCatching { KaraokeLrc.parse(document) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        runCatching { sheet(document) }.getOrNull()?.takeIf { it.isNotEmpty() } // [KO] tour1201: credits cut
     }
+
+    /**
+     * [KO] tour1201: the QRC's rows without its credits. A QRC opens with a "title - artist"
+     * restatement and "词：/曲：/编曲：" rows (and may close with more), all timed like lyrics, so
+     * "编曲 : 마크툽" was shown and synced as a sung line. Only the run at either end is cut, the
+     * way [KuGou] cuts its own; a line with a colon inside the song stays, and a sheet that is
+     * nothing but credits is returned as it was.
+     */
+    internal fun sheet(document: String): List<LyricLine> {
+        val parsed = KaraokeLrc.parse(document)
+        val lines = parsed.filterNot { it.isGap }
+        fun credit(index: Int) = index in lines.indices && CREDIT_LINE.matches(lines[index].text)
+        // The title restatement goes only together with credits right after it.
+        var head = if (lines.isNotEmpty() && " - " in lines[0].text && credit(1)) 1 else 0
+        while (credit(head)) head++
+        var tail = lines.size
+        while (tail > head && credit(tail - 1)) tail--
+        if (head >= tail || (head == 0 && tail == lines.size)) return parsed
+        return lines.subList(head, tail).withInstrumentalGaps()
+    }
+
+    private val CREDIT_LINE = Regex("""^\s*[^:：]{1,16}\s*[:：]\s*\S.*$""")
 
     /** The hit that is this recording, or null; see [RecordingMatch]. */
     internal fun best(hits: List<Hit>, title: String, artist: String, durationMs: Long): Hit? =

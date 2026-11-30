@@ -137,7 +137,8 @@ internal fun SongInfoDialog(song: Song, onDismiss: () -> Unit) {
                         .verticalScroll(creditsScroll),
                 ) {
                     val unknown = stringResource(R.string.song_info_unknown)
-                    val quality = SongInfoQuality.label(song, snapshot)
+                    val bitDepth = stringResource(R.string.song_info_bit_depth) // [KO] tour1201
+                    val quality = SongInfoQuality.label(song, snapshot) { bitDepth.format(it) }
                     val lines = info?.let { SongInfoDisplay.lines(it, song, quality, unknown) }
                         ?: SongInfoDisplay.loadingLines(song)
                     lines.forEachIndexed { index, line ->
@@ -263,7 +264,8 @@ internal fun SongInfoPage(song: Song, palette: ArtworkPalette, onBack: () -> Uni
         HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
 
         val unknown = stringResource(R.string.song_info_unknown)
-        val quality = SongInfoQuality.label(song, snapshot)
+        val bitDepth = stringResource(R.string.song_info_bit_depth) // [KO] tour1201
+        val quality = SongInfoQuality.label(song, snapshot) { bitDepth.format(it) }
         val lines = info?.let { SongInfoDisplay.lines(it, song, quality, unknown) }
             ?: SongInfoDisplay.loadingLines(song)
         lines.forEach { line ->
@@ -275,7 +277,7 @@ internal fun SongInfoPage(song: Song, palette: ArtworkPalette, onBack: () -> Uni
             )
         }
         extraCredits(info).forEach { credit ->
-            SongInfoPageRow(label = credit.role, value = credit.text, unknown = false, palette = palette)
+            SongInfoPageCreditRow(role = credit.role, names = credit.text, palette = palette) // [KO] tour1201
         }
 
         if (info?.failed == true) {
@@ -324,6 +326,31 @@ private fun SongInfoPageRow(label: String, value: String?, unknown: Boolean, pal
                 )
             }
         }
+    }
+}
+
+/**
+ * [KO] tour1201: a credit on the page stacks its role over the names, as [SongInfoCreditRow] does
+ * in the dialog. Side by side, a long role squeezed "YG ENTERTAINMENT" into a word-split column.
+ */
+@Composable
+private fun SongInfoPageCreditRow(role: String, names: String, palette: ArtworkPalette) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = role,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.onBackgroundVariant,
+        )
+        Text(
+            text = names,
+            modifier = Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.bodyLarge,
+            color = palette.accent,
+        )
     }
 }
 

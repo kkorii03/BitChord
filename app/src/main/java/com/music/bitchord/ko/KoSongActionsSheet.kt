@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -617,7 +618,22 @@ internal fun KoSongActionsSheet(
         return
     }
 
-    TintedSheet(palette = palette, imageUrl = song.thumbnailUrl, modifier = modifier) {
+    // [KO] tour1201: a sub-page opens at its own top, and the rows keep their place behind it;
+    // one shared offset opened the page scrolled down and lost the list's position on the way back.
+    val rowsScroll = rememberScrollState()
+    val page = when {
+        pickingPlaybackSpeed -> 1
+        pickingSleepTimer -> 2
+        showingSongInfo -> 3
+        else -> 0
+    }
+    val pageScroll = remember(page) { ScrollState(0) }
+    TintedSheet(
+        palette = palette,
+        imageUrl = song.thumbnailUrl,
+        modifier = modifier,
+        scroll = if (page == 0) rowsScroll else pageScroll,
+    ) {
         if (pickingPlaybackSpeed) {
             PlaybackSpeedPicker(palette = palette, onBack = { pickingPlaybackSpeed = false })
             return@TintedSheet
@@ -702,6 +718,7 @@ private fun TintedSheet(
     palette: ArtworkPalette,
     imageUrl: String?,
     modifier: Modifier = Modifier,
+    scroll: ScrollState,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.85f
@@ -747,7 +764,7 @@ private fun TintedSheet(
                     // tint full-bleed while the content (and therefore the
                     // scroll range) stops clear of the system bar.
                     .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(scroll),
                 content = content,
             )
         }

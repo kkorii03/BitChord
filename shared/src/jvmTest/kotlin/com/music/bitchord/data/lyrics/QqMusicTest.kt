@@ -100,6 +100,41 @@ class QqMusicTest {
         )
     }
 
+    /**
+     * [KO] tour1201 (screenshot 17): a QRC opens with its title and credit rows, timed like lyrics,
+     * so "编曲 : 마크툽" became the active synced line. The runs at either end go; a line with a
+     * colon inside the song stays.
+     */
+    @Test
+    fun `credit rows at either end of a qrc are not lyrics`() {
+        val document = listOf(
+            "[0,900]Zonk - Zed(0,900)",
+            "[1000,900]词：Ann(1000,900)",
+            "[2000,900]曲：Bob(2000,900)",
+            "[3000,900]编曲 : 마크툽(3000,900)",
+            "[5000,1000]flim(5000,500) fram(5500,500)",
+            "[7000,1000]time: now(7000,1000)",
+            "[9000,1000]blip(9000,1000)",
+            "[11000,900]制作人：Cid(11000,900)",
+        ).joinToString("\n")
+        // As read, the credits are the sheet's first rows.
+        assertEquals("Zonk - Zed", KaraokeLrc.parse(document).first().text)
+
+        val sheet = QqMusic.sheet(document)
+        assertEquals(listOf("flim fram", "time: now", "blip"), sheet.filterNot { it.isGap }.map { it.text })
+        assertEquals(5_000L, sheet.first { !it.isGap }.timeMs)
+        // The run-up to the first sung line is a break again, as for any sheet.
+        assertTrue(sheet.first().isGap)
+    }
+
+    @Test
+    fun `a qrc of only credits or a dash line with no credits after it is left whole`() {
+        val credits = "[0,900]词：Ann(0,900)\n[1000,900]曲：Bob(1000,900)"
+        assertEquals(listOf("词：Ann", "曲：Bob"), QqMusic.sheet(credits).map { it.text })
+        val dash = "[0,900]Hey - you(0,900)\n[1000,900]flim(1000,900)"
+        assertEquals(listOf("Hey - you", "flim"), QqMusic.sheet(dash).filterNot { it.isGap }.map { it.text })
+    }
+
     @Test
     fun `the recording guard refuses a namesake and another length`() {
         val hit = QqMusic.Hit(

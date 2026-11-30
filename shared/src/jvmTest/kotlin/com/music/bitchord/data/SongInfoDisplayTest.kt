@@ -5,6 +5,7 @@ import com.music.bitchord.ko.SongInfoDisplay
 import com.music.bitchord.ko.SongInfoField
 import com.music.bitchord.ko.SongInfoQuality
 import com.music.bitchord.ko.SongInfoTarget
+import com.music.bitchord.ko.koCount
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -145,6 +146,45 @@ class SongInfoDisplayTest {
             "FLAC · 24-bit · 96 kHz · Tidal",
             SongInfoQuality.label(song(), snapshot),
         )
+    }
+
+    /** [KO] tour1201: the Korean panel said "24-bit" where the rest of the app says "24비트". */
+    @Test
+    fun `the bit depth is worded by the caller`() {
+        val snapshot = NerdStats.Snapshot(
+            mimeType = "audio/flac",
+            bitrateKbps = null,
+            sampleRateHz = 96_000,
+            channels = 2,
+            bitDepth = 24,
+            sourceName = "Tidal",
+            mediaId = "abcdefghijk",
+        )
+        assertEquals(
+            "FLAC · 24비트 · 96 kHz · Tidal",
+            SongInfoQuality.label(song(), snapshot, bitDepth = { "${it}비트" }),
+        )
+    }
+
+    /** [KO] tour1201: views as "93M" sat beside likes as "23만"; Korean views use 만/억 too. */
+    @Test
+    fun `korean counts use man and eok units`() {
+        assertEquals("950", koCount("950"))
+        assertEquals("9999", koCount("9999"))
+        assertEquals("1만", koCount("10000"))
+        assertEquals("1.2만", koCount("12000"))
+        assertEquals("1.2만", koCount("12999"))
+        assertEquals("9.9만", koCount("99999"))
+        assertEquals("10만", koCount("100000"))
+        assertEquals("9330만", koCount("93300000"))
+        assertEquals("9999만", koCount("99999999"))
+        assertEquals("1억", koCount("100000000"))
+        assertEquals("1.2억", koCount("123000000"))
+        assertEquals("9.9억", koCount("999999999"))
+        assertEquals("10억", koCount("1000000000"))
+        assertEquals("120억", koCount("12000000000"))
+        // Not a plain number: left to the existing short form, which keeps it as it is.
+        assertEquals("23만", koCount("23만"))
     }
 
     @Test

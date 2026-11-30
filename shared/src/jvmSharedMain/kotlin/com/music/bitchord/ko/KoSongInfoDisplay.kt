@@ -3,6 +3,7 @@ package com.music.bitchord.ko
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.SongInfo
 import com.music.bitchord.data.compactCount
+import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.sources.SourceTrackKeys
 import java.util.Locale
@@ -97,10 +98,34 @@ object SongInfoDisplay {
         known(SongInfoField.COMPOSER, info.composer)
         known(SongInfoField.LYRICIST, info.lyricist)
         known(SongInfoField.QUALITY, quality)
-        known(SongInfoField.VIEWS, info.views?.let(::compactCount))
+        // [KO] tour1201: with Korean YouTube answers the likes read "23만", so the views do too.
+        val korean = Innertube.currentLanguage.startsWith("ko")
+        known(SongInfoField.VIEWS, info.views?.let { if (korean) koCount(it) else compactCount(it) })
         known(SongInfoField.LIKES, info.likes)
         known(SongInfoField.COMMENTS, info.comments)
         return out
+    }
+}
+
+/**
+ * [KO] tour1201: a raw count in Korean units, as YouTube writes the likes beside it, where
+ * [compactCount]'s "93M" read as another language: 9999 → "9999", 12,000 → "1.2만",
+ * 93,300,000 → "9330만", 123,000,000 → "1.2억", 12,000,000,000 → "120억". Truncated like
+ * [compactCount]; text that is not a plain number goes to it unchanged.
+ */
+fun koCount(raw: String): String {
+    val n = raw.toLongOrNull()?.takeIf { it >= 0 } ?: return compactCount(raw)
+    fun unit(size: Long, suffix: String, tenths: Boolean): String {
+        val whole = n / size
+        val tenth = n % size * 10 / size
+        return if (tenths && tenth != 0L) "$whole.$tenth$suffix" else "$whole$suffix"
+    }
+    return when {
+        n < 10_000 -> n.toString()
+        n < 100_000 -> unit(10_000, "만", tenths = true)
+        n < 100_000_000 -> unit(10_000, "만", tenths = false)
+        n < 1_000_000_000 -> unit(100_000_000, "억", tenths = true)
+        else -> unit(100_000_000, "억", tenths = false)
     }
 }
 
@@ -127,7 +152,8 @@ private val YEAR_TOKEN = Regex("""(?:19|20)[0-9]{2}(?:년)?""")
  * used: "LOSSLESS" on a row says what was asked for, not what arrived.
  */
 object SongInfoQuality {
-    fun label(song: Song, snapshot: NerdStats.Snapshot?): String? {
+    /** [bitDepth] words the depth in the app's language ([KO] tour1201: "24비트", not "24-bit"). */
+    fun label(song: Song, snapshot: NerdStats.Snapshot?, bitDepth: (Int) -> String = { "$it-bit" }): String? {
         val current = snapshot?.takeIf {
             it.mediaId == song.videoId || (song.queueEntryId != null && it.mediaId == song.queueEntryId)
         }
@@ -135,7 +161,7 @@ object SongInfoQuality {
             val lossless = current.isLossless
             val parts = listOfNotNull(
                 NerdStats.codecLabel(current.mimeType) ?: current.container,
-                current.bitDepth?.takeIf { lossless }?.let { "$it-bit" },
+                current.bitDepth?.takeIf { lossless }?.let(bitDepth),
                 current.sampleRateHz?.let(::rateLabel),
                 current.bitrateKbps?.takeUnless { lossless }?.let { "$it kbps" },
                 // Which catalogue actually served these bytes. A YouTube

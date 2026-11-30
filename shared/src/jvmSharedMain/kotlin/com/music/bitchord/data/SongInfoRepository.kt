@@ -140,13 +140,20 @@ object SongInfoRepository {
             return "CREDIT" in browse.pageType() || id.startsWith("MPTC")
         }
 
-        val rows = objectsNamed(root, "playlistPanelVideoRenderer")
-            .filter { (it["videoId"] as? JsonPrimitive)?.contentOrNull == videoId }
-            .toList()
-            .ifEmpty { objectsNamed(root, "playlistPanelVideoRenderer").toList() }
+        fun JsonObject.id(): String? = (this["browseId"] as? JsonPrimitive)?.contentOrNull
+        fun ids(scopes: List<JsonObject>): Set<String> =
+            scopes.flatMap { scope -> objectsNamed(scope, "browseEndpoint").mapNotNull { it.id() }.toList() }.toSet()
+
+        val panels = objectsNamed(root, "playlistPanelVideoRenderer").toList()
+        val rows = panels.filter { (it["videoId"] as? JsonPrimitive)?.contentOrNull == videoId }
+        // [KO] tour1201: a credits page reached from another radio row is that row's song, not this
+        // one (밤편지 showed a queue neighbour's credits). Only this row and page-level menus count.
+        val foreign: Set<String?> = ids(panels - rows.toSet()) - ids(rows)
         val menuScopes = (rows + listOfNotNull(root as? JsonObject))
         for (scope in menuScopes) {
-            val items = objectsNamed(scope, "menuNavigationItemRenderer").toList()
+            val items = objectsNamed(scope, "menuNavigationItemRenderer").filterNot { nav ->
+                ((nav["navigationEndpoint"] as? JsonObject)?.get("browseEndpoint") as? JsonObject)?.id() in foreign
+            }.toList()
             val endpoint = items.firstNotNullOfOrNull { nav ->
                 val browse = (nav["navigationEndpoint"] as? JsonObject)?.get("browseEndpoint") as? JsonObject
                     ?: return@firstNotNullOfOrNull null
@@ -158,7 +165,7 @@ object SongInfoRepository {
             }
             if (endpoint != null) return endpoint
         }
-        return objectsNamed(root, "browseEndpoint").firstOrNull(::isCreditsBrowse)
+        return objectsNamed(root, "browseEndpoint").firstOrNull { isCreditsBrowse(it) && it.id() !in foreign }
     }
 
     internal fun parseCreditsPage(root: JsonElement): List<SongCredit> {

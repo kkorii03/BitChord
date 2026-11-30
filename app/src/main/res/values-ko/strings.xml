@@ -1351,6 +1351,7 @@
     <string name="signed_by">%1$s의 서명</string>
     <string name="song_info">노래 정보</string>
     <string name="song_info_album">앨범</string>
+    <string name="song_info_bit_depth">%1$d비트</string>
     <string name="song_info_comments">댓글</string>
     <string name="song_info_composer">작곡</string>
     <string name="song_info_error">일부 정보를 불러오지 못했습니다.</string>
