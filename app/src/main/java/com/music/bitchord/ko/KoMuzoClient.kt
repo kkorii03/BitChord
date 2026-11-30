@@ -108,6 +108,9 @@ internal class KoMuzoClient(
     @Volatile private var keyRefused = false
     @Volatile private var spentLogged = 0L
 
+    /** Whether Muzo answered 401 for the build's key this run: the source is not usable. */
+    val keyWasRefused: Boolean get() = keyRefused
+
     /** Lookups actually sent this run; for tests and the log export. */
     @Volatile var lookups = 0
         private set
@@ -221,6 +224,8 @@ internal class KoMuzoClient(
 
     /** The answers that stop a lookup before it is sent; logs why unless [quiet]. */
     private fun blocked(id: String, purpose: Purpose, quiet: Boolean = false): Boolean {
+        // QUOTA-4: a walk that got here before another lookup's 401 does not send again.
+        if (keyRefused) return true
         val t = now()
         val missAt = synchronized(lock) { snap.misses[id] }
         if (missAt != null && t - missAt < MISS_TTL_MS) {
@@ -249,6 +254,8 @@ internal class KoMuzoClient(
         var retry = 0
         var transport: IOException? = null
         while (true) {
+            // QUOTA-4: a retry after a 5xx stops once any lookup was refused the key.
+            if (keyRefused) return null
             lookups++
             val answer = try {
                 fetch.get(url, mapOf(KEY_HEADER to key))

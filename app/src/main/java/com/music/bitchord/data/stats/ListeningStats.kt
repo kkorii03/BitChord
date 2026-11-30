@@ -223,6 +223,7 @@ object ListeningStats {
                     art = song.thumbnailUrl,
                     durationText = song.durationText,
                     isVideo = song.isVideo,
+                    type = com.music.bitchord.ko.KoMuzoRow.storedType(song), // [KO] muzo
                 )
             }
             track.ms += playedMs
@@ -236,6 +237,7 @@ object ListeningStats {
             if (track.art == null) track.art = song.thumbnailUrl
             if (track.durationText == null) track.durationText = song.durationText
             if (track.isVideo == null) track.isVideo = song.isVideo
+            if (track.type == null) track.type = com.music.bitchord.ko.KoMuzoRow.storedType(song) // [KO] muzo
             if (countsAsPlay) track.plays++
 
             // Day-level sub-bucket for the track.
@@ -1184,6 +1186,12 @@ data class TrackEntry(
      * title and a download record.
      */
     var isVideo: Boolean? = null,
+    /**
+     * [KO] muzo: the audio type ([com.music.bitchord.ko.KoMuzoRow.storedType]) when
+     * the row played as an audio track, the only positive audio evidence a rebuilt
+     * row can carry. Null otherwise and on older rows: type-unknown, so no Muzo.
+     */
+    var type: String? = null,
     var ms: Long = 0L,
     var plays: Int = 0,
     var last: Long = 0L,
@@ -1203,6 +1211,7 @@ data class TrackEntry(
         if (art == null) art = other.art
         if (durationText == null) durationText = other.durationText
         if (isVideo == null) isVideo = other.isVideo
+        if (type == null) type = other.type // [KO] muzo
         // Merge per-day sub-buckets.
         if (other.days.isNotEmpty()) {
             other.days.forEach { (dateKey, stats) ->

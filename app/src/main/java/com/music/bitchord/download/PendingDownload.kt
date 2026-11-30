@@ -66,6 +66,8 @@ internal data class PendingDownload(
      */
     val artistNames: List<String> = emptyList(),
     val artistIds: List<String?> = emptyList(),
+    /** [KO] muzo: a video-radio pick plays as video; a resumed download must not read as an audio track. */
+    val videoRadio: Boolean = false,
 ) {
     fun toSong(): Song = Song(
         videoId = videoId,
@@ -91,6 +93,7 @@ internal data class PendingDownload(
         uploadTitle = uploadTitle,
         musicVideoType = musicVideoType,
         artists = artistNames.mapIndexed { i, name -> ArtistRef(name, artistIds.getOrNull(i)) },
+        videoRadio = videoRadio, // [KO] muzo
     )
 
     companion object {
@@ -121,6 +124,7 @@ internal data class PendingDownload(
             musicVideoType = song.musicVideoType,
             artistNames = song.artists.map { it.name },
             artistIds = song.artists.map { it.browseId },
+            videoRadio = song.videoRadio, // [KO] muzo
         )
     }
 }

@@ -39,10 +39,43 @@ class KoMuzoRowTest {
     )
 
     @Test
-    fun `audio tracks are the song rows and the ATV rows`() {
-        assertEquals(true, KoMuzoRow.audioTrack(song()))
+    fun `audio tracks are the ATV rows only`() {
         assertEquals(true, KoMuzoRow.audioTrack(song(musicVideoType = "MUSIC_VIDEO_TYPE_ATV")))
         assertEquals("&at=1", KoMuzoRow.param(song(musicVideoType = "MUSIC_VIDEO_TYPE_ATV")))
+    }
+
+    @Test
+    fun `a row that states no type is not known to be an audio track`() {
+        // [KO] video guard round: a row rebuilt from storage, a link, a party guest
+        // or a youtube.com page loses the type (and sometimes the video flag).
+        assertNull(KoMuzoRow.audioTrack(song()))
+        assertEquals("", KoMuzoRow.param(song()))
+        assertNull(TrackMatcher.targetOf(song()).audioTrack)
+    }
+
+    @Test
+    fun `a video-radio pick is not an audio track even with an ATV type`() {
+        val pick = song(musicVideoType = "MUSIC_VIDEO_TYPE_ATV").copy(videoRadio = true)
+        assertEquals(false, KoMuzoRow.audioTrack(pick))
+        assertEquals("&at=0", KoMuzoRow.param(pick))
+    }
+
+    @Test
+    fun `a store keeps the audio type only for a real audio row`() {
+        val atv = "MUSIC_VIDEO_TYPE_ATV"
+        assertEquals(atv, KoMuzoRow.storedType(song(musicVideoType = atv)))
+        assertNull(KoMuzoRow.storedType(song(musicVideoType = atv, isVideoOrigin = true)))
+        assertNull(KoMuzoRow.storedType(song(musicVideoType = atv, coverSinger = "Someone")))
+        assertNull(KoMuzoRow.storedType(song(musicVideoType = atv, typeUnknown = true)))
+        assertNull(KoMuzoRow.storedType(song(musicVideoType = atv).copy(videoRadio = true)))
+        // A video type is not kept: the rebuilt row is no Muzo without it, and
+        // other readers of the type must not see it on rows they never did.
+        assertNull(KoMuzoRow.storedType(song(isVideo = true, musicVideoType = "MUSIC_VIDEO_TYPE_OMV")))
+        assertNull(KoMuzoRow.storedType(song(musicVideoType = "MUSIC_VIDEO_TYPE_OMV")))
+        assertNull(KoMuzoRow.storedType(song()))
+        assertEquals(atv, KoMuzoRow.audioEvidence(atv))
+        assertNull(KoMuzoRow.audioEvidence("MUSIC_VIDEO_TYPE_OMV"))
+        assertNull(KoMuzoRow.audioEvidence(null))
     }
 
     @Test

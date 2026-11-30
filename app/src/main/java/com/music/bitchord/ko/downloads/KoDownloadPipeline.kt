@@ -804,6 +804,7 @@ internal object KoDownloadPipeline {
         soundSourceVideoId = soundSourceVideoId,
         isVideo = recordedIsVideo(song),
         typeUnknown = song.typeUnknown,
+        musicVideoType = com.music.bitchord.ko.KoMuzoRow.storedType(song), // [KO] muzo
         hqSourceConfigId = hq?.sourceConfigId,
         hqTrackId = hq?.trackId,
         hqOffsetMs = hq?.offsetMs,
@@ -841,7 +842,7 @@ internal fun SavedSongMetadata.preservingUploadTypeFrom(
             incomingTypeUnknown = typeUnknown,
         )
     ) {
-        copy(isVideo = previous.isVideo, typeUnknown = previous.typeUnknown)
+        copy(isVideo = previous.isVideo, typeUnknown = previous.typeUnknown, musicVideoType = previous.musicVideoType) // [KO] muzo: the type goes with the flags it was stored with
     } else {
         this
     }

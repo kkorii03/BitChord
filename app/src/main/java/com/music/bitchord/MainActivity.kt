@@ -2487,6 +2487,7 @@ private fun BitChordApp(
                 artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
+                musicVideoType = item.musicVideoType, // [KO] muzo
             )
         }
     }
@@ -4114,6 +4115,7 @@ private fun BitChordApp(
                                                     artist = InnertubeParser.artistFromSubtitle(item.subtitle),
                                                     thumbnailUrl = item.thumbnailUrl,
                                                     isVideo = item.isVideo,
+                                                    musicVideoType = item.musicVideoType, // [KO] muzo
                                                 ),
                                                 QueueSource(
                                                     category.title,

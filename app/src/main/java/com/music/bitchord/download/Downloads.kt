@@ -1723,6 +1723,7 @@ object Downloads {
                             localDateModifiedSeconds = dateModifiedSeconds,
                             isVideo = meta.wasVideoRow(),
                             typeUnknown = meta.typeUnknown,
+                            musicVideoType = meta.musicVideoType, // [KO] muzo
                         ),
                     )
                 )
@@ -1807,6 +1808,7 @@ object Downloads {
                         localDateModifiedSeconds = dateModifiedSeconds,
                         isVideo = meta.wasVideoRow(),
                         typeUnknown = meta.typeUnknown,
+                        musicVideoType = meta.musicVideoType, // [KO] muzo
                     ),
                 )
             }
@@ -3080,6 +3082,13 @@ internal data class SavedSongMetadata(
     val isVideo: Boolean? = null,
     /** Whether the row's upload type was still unknown when it was saved. */
     val typeUnknown: Boolean = false,
+    /**
+     * [KO] muzo: the row's YouTube upload type ([KoMuzoRow.storedType]), so a row
+     * rebuilt from this record keeps the one positive audio evidence. Null on
+     * older records and on rows that never stated a type: such a row is
+     * type-unknown to Muzo.
+     */
+    val musicVideoType: String? = null,
     /**
      * The verified high-quality pair this file was fetched from, when it was
      * replaced by the automatic pass. Defaulted so older records still decode.

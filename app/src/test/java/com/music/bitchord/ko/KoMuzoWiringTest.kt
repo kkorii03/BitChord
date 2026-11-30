@@ -49,6 +49,22 @@ class KoMuzoWiringTest {
     }
 
     @Test
+    fun `a parked Muzo file and every stored row carry only real audio evidence`() {
+        // Video guard round C: the shelved upgrade is offered only to its own audio row.
+        assertHas(source("playback/PlaybackService.kt"), "?.takeIf { com.music.bitchord.ko.KoMuzo.servesUri(it, uri) }", times = 1)
+        // Stores keep the audio type only for a real audio row, never the raw type
+        // (a lost typeUnknown / video-origin flag must not leave ATV behind).
+        val stored = "com.music.bitchord.ko.KoMuzoRow.storedType("
+        assertHas(source("playback/LastPlayed.kt"), "type = ${stored}song)", times = 1)
+        assertHas(source("playback/PartyPersonalQueueStash.kt"), "type = ${stored}song)", times = 1)
+        assertHas(source("playback/PlayerConnection.kt"), "\"musicVideoType\" to ${stored}this)", times = 1)
+        assertHas(source("data/stats/ListeningStats.kt"), "type = ${stored}song)", times = 2)
+        assertHas(source("ko/downloads/KoDownloadPipeline.kt"), "musicVideoType = ${stored}song)", times = 1)
+        // A converted video row drops the type (asMusicOnlyOf); unit-tested in MusicOnlyConversionTest.
+        assertHas(source("playback/MusicOnlyPlayback.kt"), "musicVideoType = null,", times = 1)
+    }
+
+    @Test
     fun `a CDN refusal reaches Muzo's own retry and drops the entry`() {
         val verify = source("playback/smart/HqAudioVerify.kt")
         assertHas(verify, "is com.music.bitchord.ko.KoMuzoSource -> source.streamFresh(stream, request)", times = 1)

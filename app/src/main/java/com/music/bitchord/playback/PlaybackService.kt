@@ -8023,6 +8023,7 @@ class PlaybackService : MediaLibraryService() {
         if (!com.music.bitchord.download.automaticHqLookAllowed(manual, AppSettings.heavyWorkAllowed)) { TrackLog.d("BitChord", "hq-look: $mediaId skipped low-power", about = mediaId); return false } // [KO] low power
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
+            ?.takeIf { com.music.bitchord.ko.KoMuzo.servesUri(it, uri) } // [KO] muzo C: a parked Muzo file only for its own audio row
         if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) {
             com.music.bitchord.ko.KoQualityUpgrade.logNoLook(mediaId, uri) // [KO] hq-tier
             if (manualUpgradeFor == mediaId) {

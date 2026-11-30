@@ -157,7 +157,8 @@ class KoMuzoVideoRowTest {
     @Test
     fun `a cover title is a video row even without the cover fields`() = runBlocking {
         covers = setOf("Flowers (cover)")
-        val upload = song("coverTitle1", title = "Flowers (cover)")
+        // Typed as an audio track, so only the cover title can refuse it.
+        val upload = song("coverTitle1", title = "Flowers (cover)", musicVideoType = "MUSIC_VIDEO_TYPE_ATV")
         assertEquals(KoMuzo.Row.VIDEO, KoMuzo.rowOf(upload))
         assertNull(walk(TrackMatcher.targetOf(upload)).stream)
         assertEquals(0, fetch.calls)
@@ -177,9 +178,10 @@ class KoMuzoVideoRowTest {
         assertEquals(1, fetch.calls)
         assertFalse(stream.toString().contains(KEY))
 
-        // A song row with no type stated is an audio track too.
-        assertNotNull(walk(TrackMatcher.targetOf(song("plainSong01"))).stream)
-        assertEquals(2, fetch.calls)
+        // [KO] video guard round: a row with no type stated is not known to be an
+        // audio track (rebuilt rows lose the video flag), so it gets no lookup.
+        assertNull(walk(TrackMatcher.targetOf(song("plainSong01"))).stream)
+        assertEquals(1, fetch.calls)
     }
 
     @Test

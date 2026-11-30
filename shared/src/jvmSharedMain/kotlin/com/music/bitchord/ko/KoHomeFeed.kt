@@ -92,6 +92,7 @@ internal object KoHomeFeed {
                 artist = item.subtitle,
                 thumbnailUrl = item.thumbnailUrl,
                 isVideo = item.isVideo,
+                musicVideoType = item.musicVideoType, // [KO] muzo
             )
         }
         return recentsShelf(RecentShelf.merge(local, remote, RECENT_LIMIT))
@@ -115,6 +116,7 @@ internal object KoHomeFeed {
                     // Phone 11-03: without this a cover video tapped here played
                     // as a plain song (no song version, music radio with no picks).
                     isVideo = it.isVideo,
+                    musicVideoType = KoMuzoRow.storedType(it), // [KO] muzo: audio evidence, never a cover's
                 )
             }
         }

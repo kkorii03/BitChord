@@ -36,6 +36,20 @@ class MusicOnlyConversionTest {
     }
 
     @Test
+    fun convertedRowIsNeverAMuzoAudioTrack() {
+        // [KO] muzo (user rule): the row still stands in for a video, so the ATV
+        // type the catalogue lookup returned must not make it Muzo-eligible.
+        val typed = audio.copy(musicVideoType = "MUSIC_VIDEO_TYPE_ATV")
+        assertEquals(true, com.music.bitchord.ko.KoMuzoRow.audioTrack(typed))
+
+        val converted = typed.copy(isVideoOrigin = true).asMusicOnlyOf(video)
+
+        assertEquals(null, converted.musicVideoType)
+        assertFalse(com.music.bitchord.ko.KoMuzoRow.audioTrack(converted) == true)
+        assertEquals("", com.music.bitchord.ko.KoMuzoRow.param(converted))
+    }
+
+    @Test
     fun convertedRowKeepsTheVideosPlaceInTheQueue() {
         val converted = audio.asMusicOnlyOf(video)
 

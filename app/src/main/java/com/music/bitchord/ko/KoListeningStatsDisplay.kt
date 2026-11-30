@@ -37,6 +37,8 @@ internal object KoListeningStatsDisplay {
                 albumId = entry.albumId,
                 albumName = entry.album,
                 isVideo = entry.isVideo == true || entry.artist.endsWith(" 커버"),
+                // [KO] muzo: the recorded upload type; absent, the row is type-unknown (no Muzo).
+                musicVideoType = entry.type,
             ),
         )
         // A row written before the flag was kept can still be a video: its

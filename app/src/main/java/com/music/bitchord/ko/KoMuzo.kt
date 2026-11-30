@@ -18,6 +18,8 @@ import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamRequest
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.SavedSongMetadata
+import com.music.bitchord.ko.downloads.wasVideoRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -66,10 +68,25 @@ internal object KoMuzo {
     /** What the download records say about a saved row; a test seam. Null when the row is not saved. */
     @Volatile internal var savedRow: (String) -> Row? = ::savedRowOf
 
-    /** Whether the row's title is unmistakably a cover upload; a test seam. */
-    @Volatile internal var coverTitle: (TrackMatcher.Target) -> Boolean = {
-        runCatching { CoverTitles.read(it.title, it.artist, it.artistId, unambiguousOnly = true) != null }.getOrDefault(false)
-    }
+    /**
+     * Whether the row reads as a cover upload; a test seam. [CoverTitles.isCover]
+     * also hears "(cover)" titles and a " 커버" byline. A read that fails counts as a
+     * cover: unknown means no Muzo.
+     */
+    @Volatile internal var coverTitle: (TrackMatcher.Target) -> Boolean = ::readsAsCover
+
+    internal fun readsAsCover(target: TrackMatcher.Target): Boolean = runCatching {
+        // isCover hears the byline only on a video row; here every row is an audio one.
+        target.artist.trimEnd().endsWith(" 커버") || CoverTitles.isCover(
+            Song(
+                videoId = target.youtubeId.orEmpty(),
+                title = target.title,
+                artist = target.artist,
+                thumbnailUrl = null,
+                artistId = target.artistId,
+            ),
+        )
+    }.getOrDefault(true)
 
     /** The kind of a configured source; a test seam (the registry has no configs in a JVM test). */
     @Volatile internal var kindOf: (String) -> SourceKind? = { runCatching { SourceRegistry.config(it)?.kind }.getOrNull() }
@@ -133,15 +150,36 @@ internal object KoMuzo {
 
     fun rowOf(song: Song): Row = rowOf(TrackMatcher.targetOf(song))
 
-    private fun savedRowOf(id: String): Row? {
+    internal fun savedRowOf(id: String): Row? {
         if (!Downloads.isDownloaded(id)) return null
         if (Downloads.mvSoundSuspectMs(id) != null || Downloads.mvSoundSuspectMs(Downloads.songIdForFile(id)) != null) return Row.VIDEO
+        val saved = Downloads.savedValue()
+        val meta = Downloads.savedMetadataValue()
+        sharedFileRow(id, saved, meta)?.let { return it } // DL-2
         val soundOf = Downloads.savedSoundSourceFor(id)
         if (soundOf != null && soundOf != id) return Row.VIDEO
         return when (Downloads.savedIsVideoFor(id)) {
             true -> Row.VIDEO
             null -> Row.UNKNOWN
             false -> if (Downloads.savedTypeUnknownFor(id)) Row.UNKNOWN else Row.AUDIO
+        }
+    }
+
+    /**
+     * DL-2: a music video's download is also filed under its song version's id
+     * (Downloads.remember). That alias reads as audio, but the file is the
+     * video's: a Muzo upgrade of it would rewrite the video's file. A saved id is
+     * not audio while any other id filed against the same file is a video row,
+     * or has no record, or an unknown type.
+     */
+    internal fun sharedFileRow(id: String, saved: Map<String, String>, meta: Map<String, SavedSongMetadata>): Row? {
+        val uri = saved[id] ?: meta[id]?.uri ?: return null
+        val others = (saved.filter { (other, value) -> other != id && value == uri }.keys +
+            meta.filter { (other, value) -> other != id && value.uri == uri }.keys)
+        return when {
+            others.any { other -> meta[other]?.wasVideoRow() == true } -> Row.VIDEO
+            others.any { other -> meta[other].let { it == null || it.isVideo == null || it.typeUnknown } } -> Row.UNKNOWN
+            else -> null
         }
     }
 
@@ -206,10 +244,8 @@ internal object KoMuzo {
     /** [KoMuzoSource.stream]: only an id an audio row vouched for (or left on disk) is served. */
     suspend fun stream(source: KoMuzoSource, id: String, request: StreamRequest): SourceStream? {
         val client = clientOrNull() ?: return null
-        if (!client.mayServe(id)) {
-            skipped(id, Row.UNKNOWN)
-            return null
-        }
+        // Not vouched: no audio row asked for this id. Nothing to log — it is no video skip.
+        if (!client.mayServe(id)) return null
         val entry = client.entry(id, request, purposeOf(id)) ?: return null
         return client.streamOf(id, entry.origins.first(), source.configId, request)
     }
@@ -231,8 +267,11 @@ internal object KoMuzo {
     private fun purposeOf(id: String): KoMuzoClient.Purpose =
         if (id == playingId) KoMuzoClient.Purpose.PLAYING else KoMuzoClient.Purpose.BACKGROUND
 
-    fun health(): SourceHealth =
-        if (offered()) SourceHealth.Ok() else SourceHealth.Rejected("이 빌드에는 Muzo 키가 없습니다")
+    fun health(): SourceHealth = when {
+        !offered() -> SourceHealth.Rejected("이 빌드에는 Muzo 키가 없습니다")
+        clientOrNull()?.keyWasRefused == true -> SourceHealth.Rejected("Muzo가 이 빌드의 키를 거절했습니다")
+        else -> SourceHealth.Ok()
+    }
 
     // ── Consumers ───────────────────────────────────────────────────────
 
@@ -248,11 +287,16 @@ internal object KoMuzo {
     fun servesRow(stream: SourceStream, target: TrackMatcher.Target): Boolean =
         !isMuzo(stream) || (stream.trackId != null && stream.trackId == target.youtubeId && rowOf(target) == Row.AUDIO)
 
+    /** [servesRow] for the queue item at [uri]; an item with no URI is no audio row. */
+    fun servesUri(stream: SourceStream, uri: Uri?): Boolean =
+        servesRow(stream, uri?.let(SourceResolver::targetIn) ?: TrackMatcher.Target(title = ""))
+
     /** For a verified download pair: false for a Muzo pair unless [track] is that id's audio row. */
     fun pairAllowed(track: Song, sourceConfigId: String, trackId: String): Boolean {
         if (kindOf(sourceConfigId) != SourceKind.MUZO) return true
         val ok = KoMuzoRow.youtubeIdOf(track) == trackId && rowOf(track) == Row.AUDIO
-        if (!ok) skipped(trackId, Row.VIDEO)
+        // MUZO-CR-2: an allowed pair is an audio row's own id, so its stream may be served.
+        if (ok) clientOrNull()?.vouch(trackId) else skipped(trackId, Row.VIDEO)
         return ok
     }
 

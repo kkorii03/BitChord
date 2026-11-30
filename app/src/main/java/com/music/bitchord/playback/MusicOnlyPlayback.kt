@@ -142,9 +142,14 @@ object MusicOnlyPlayback {
  *
  * Not video-origin, unlike the player menu's switch: that flag is what keeps
  * Automix off a row, and the point of converting ahead of time is to have it on.
+ *
+ * [KO] muzo (user rule): it still stands in for a video, so it drops the audio
+ * type that is Muzo's only evidence ([com.music.bitchord.ko.KoMuzoRow]); every
+ * other source upgrades it as before.
  */
 fun Song.asMusicOnlyOf(video: Song): Song = copy(
     isVideoOrigin = false,
+    musicVideoType = null,
     queueTier = video.queueTier,
     queueEntryId = video.queueEntryId,
     radioName = video.radioName,

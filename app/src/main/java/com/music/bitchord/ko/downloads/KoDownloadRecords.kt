@@ -243,6 +243,7 @@ internal object KoDownloadRecords {
                 downloadFormat = meta.downloadFormat,
                 isVideo = meta.wasVideoRow(),
                 typeUnknown = meta.typeUnknown,
+                musicVideoType = meta.musicVideoType, // [KO] muzo
             ),
         )
         // An older record may have lost the upload flag before the cover title

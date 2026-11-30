@@ -601,6 +601,11 @@ data class ShelfItem(
     val isVideo: Boolean = false,
     /** True when the card opens an artist page, whatever its browse id looks like. */
     val isArtist: Boolean = false,
+    /**
+     * [KO] muzo: `MUSIC_VIDEO_TYPE_ATV` when YouTube typed the card's track as an
+     * audio track, else null; carried onto the row it plays as its audio evidence.
+     */
+    val musicVideoType: String? = null,
 )
 
 /**

@@ -247,6 +247,8 @@ object LastPlayed {
         val coverSinger: String? = null,
         val coverOriginalArtist: String? = null,
         val videoRadio: Boolean = false,
+        /** [KO] muzo: [Song.musicVideoType], the only positive audio evidence; null on older snapshots. */
+        val type: String? = null,
         /**
          * [KO] SW8: the video row this one replaced on loose evidence, whose
          * first-sound check has not run yet (see [UnprovenVersions]). Null
@@ -289,6 +291,7 @@ object LastPlayed {
                     coverSinger = coverSinger,
                     coverOriginalArtist = coverOriginalArtist,
                     videoRadio = videoRadio,
+                    musicVideoType = type,
                 ),
             ).withVideoThumbnailFallback()
         }
@@ -320,6 +323,7 @@ object LastPlayed {
                 coverSinger = song.coverSinger,
                 coverOriginalArtist = song.coverOriginalArtist,
                 videoRadio = song.videoRadio,
+                type = com.music.bitchord.ko.KoMuzoRow.storedType(song), // [KO] muzo: typeUnknown is not stored, so only a real audio row keeps its type
                 // [KO] SW8: one level only; the source itself carries nothing.
                 unproven = if (carryUnproven) {
                     UnprovenVersions.carriedBy(song)?.let { from(it, carryUnproven = false) }

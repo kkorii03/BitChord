@@ -297,6 +297,7 @@ fun Song.toSongBundle(): Bundle = bundleOf(
     "coverSinger" to coverSinger,
     "coverOriginalArtist" to coverOriginalArtist,
     "videoRadio" to videoRadio,
+    "musicVideoType" to com.music.bitchord.ko.KoMuzoRow.storedType(this), // [KO] muzo: the positive audio evidence survives a version swap
     "queueTier" to queueTier.name,
     "queueEntryId" to queueEntryId,
     // `bundleOf` has no overload for a list of strings, so the two halves of
@@ -341,6 +342,7 @@ fun songFromBundle(b: Bundle): Song {
         coverSinger = b.getString("coverSinger"),
         coverOriginalArtist = b.getString("coverOriginalArtist"),
         videoRadio = b.getBoolean("videoRadio"),
+        musicVideoType = b.getString("musicVideoType"), // [KO] muzo
     )
 }
 

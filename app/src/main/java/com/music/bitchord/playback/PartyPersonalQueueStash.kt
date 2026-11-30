@@ -149,6 +149,8 @@ object PartyPersonalQueueStash {
         val originalArtist: String? = null,
         val coverSinger: String? = null,
         val coverOriginalArtist: String? = null,
+        /** [KO] muzo: [Song.musicVideoType], the only positive audio evidence; null on older stashes. */
+        val type: String? = null,
     ) {
         fun toSong(): Song {
             val resolvedTier = tier?.let { runCatching { com.music.bitchord.data.model.QueueTier.valueOf(it) }.getOrNull() }
@@ -181,6 +183,7 @@ object PartyPersonalQueueStash {
                     originalArtist = originalArtist, // [KO] P1-5
                     coverSinger = coverSinger, // [KO] P1-5
                     coverOriginalArtist = coverOriginalArtist, // [KO] P1-5
+                    musicVideoType = type, // [KO] muzo
                 ),
             )
         }
@@ -212,6 +215,7 @@ object PartyPersonalQueueStash {
                 originalArtist = song.originalArtist, // [KO] P1-5
                 coverSinger = song.coverSinger, // [KO] P1-5
                 coverOriginalArtist = song.coverOriginalArtist, // [KO] P1-5
+                type = com.music.bitchord.ko.KoMuzoRow.storedType(song), // [KO] muzo
             )
         }
     }
