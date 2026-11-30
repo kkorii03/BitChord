@@ -81,7 +81,10 @@ fun SpotifyLibraryScreen(
         loading = true
         error = null
         try {
-            playlists = SpotifyLibrary.playlists()
+            // [KO] tour1201 library-6: the shared module names the liked list in English.
+            playlists = SpotifyLibrary.playlists().map {
+                if (it.id == SpotifyLibrary.LIKED_ID) it.copy(name = context.getString(R.string.auto_liked)) else it
+            }
         } catch (cancelled: CancellationException) {
             // Changing the cookie or tapping retry replaces this effect; the
             // cancelled one must not write its error/loaded flags over the new

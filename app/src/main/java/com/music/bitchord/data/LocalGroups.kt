@@ -165,7 +165,9 @@ object LocalGroups {
      */
     fun artistsOf(folderId: String, songs: List<Song>): List<LocalGroup> =
         songs.groupBy { it.artist }
-            .map { (name, group) -> artist(folderId, name, group) }
+            // [KO] tour1201 library-7: a blank credit is no one to open a page for;
+            // those tracks are the Songs tab's alone, as untagged albums are.
+            .mapNotNull { (name, group) -> if (name.isBlank()) null else artist(folderId, name, group) }
             .sortedBy { it.title.lowercase(Locale.ROOT) }
 
     /**

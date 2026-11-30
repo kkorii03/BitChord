@@ -706,7 +706,8 @@ fun DetailScreen(
                             onShuffle = { onShuffle(songs) },
                             shuffleLoading = shuffleLoading,
                             // A folder's credit says where its tracks live, not who made them.
-                            onArtistClick = onArtistClick.takeIf { folder == null },
+                            // [KO] tour1201 library-3: a smart list's credit is its description.
+                            onArtistClick = onArtistClick.takeIf { folder == null && !koEmptyFlags.smartPage },
                             onToggleLibrary = onToggleLibrary,
                             onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                         )

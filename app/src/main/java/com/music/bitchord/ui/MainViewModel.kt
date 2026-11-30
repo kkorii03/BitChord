@@ -879,6 +879,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         songMenuJob?.cancel()
         _songMenu.value = null
         if (videoId == null || !_signedIn.value) return
+        // [KO] tour1201 library-8: a device file has no YouTube menu to ask for.
+        if (videoId.startsWith("content://") || videoId.startsWith("file://")) return
         songMenuJob = viewModelScope.launch {
             val menu = YtMusicRepository.songMenu(videoId).getOrNull() ?: return@launch
             _songMenu.value = menu

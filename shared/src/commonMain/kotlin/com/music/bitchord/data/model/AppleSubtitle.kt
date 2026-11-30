@@ -116,7 +116,7 @@ private val YEAR = Regex("""(?:19|20)\d{2}(?:년|年)?""")
 private val TALLY = Regex(
     """[\d.,]+\s*[KMB]?\s*(plays|views|likes|subscribers|listeners|songs|tracks|""" +
         """hours?|minutes?|seconds?)\b.*""" +
-        """|(?:재생|조회수|좋아요|구독자|월간\s*시청자)\s*[\d.,]+\s*[천만억]?\s*(?:회|명|개)?.*""" +
+        """|(?:재생|조회수|좋아요|구독자|월간\s*시청자|트랙|노래)\s*[\d.,]+\s*[천만억]?\s*(?:회|명|개|곡)?.*""" +
         """|[\d.,]+\s*[천만억]?\s*(?:회|곡|시간|분|초|명)(?:\s.*)?""",
     RegexOption.IGNORE_CASE,
 )

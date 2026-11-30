@@ -48,6 +48,13 @@ class LocalGroupsTest {
         assertEquals(listOf("a", "b"), LocalGroups.songsOf(id, folder).map { it.videoId })
     }
 
+    // tour1201 library-7: Downloads' Artists tab led with a nameless row that opened an untitled page.
+    @Test
+    fun artistsOf_leavesBlankCreditsToTheSongsTab() {
+        val tracks = listOf(song("a", "A", artist = ""), song("b", "B", artist = "  "), song("c", "C", artist = "IU"))
+        assertEquals(listOf("IU"), LocalGroups.artistsOf("local:downloads", tracks).map { it.title })
+    }
+
     @Test
     fun albumsOf_namedReleaseWinsOverItsOwnTags() {
         val tracks = listOf(song("a", "A", album = "Record"), song("b", "B", album = "Tagged"))

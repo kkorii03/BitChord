@@ -130,14 +130,23 @@ data class HeadlineRun(val text: String, val bold: Boolean)
 private fun runs(vararg parts: Pair<String, Boolean>): List<HeadlineRun> =
     parts.map { HeadlineRun(it.first, it.second) }
 
+/**
+ * [KO] tour1201 library-5: the space before a card's last run. A Korean end
+ * that opens on a particle ("에 푹 빠졌습니다.") belongs to the word before it,
+ * and Android trims a leading space out of the resource, so the gap is chosen
+ * here rather than written into the string.
+ */
+internal fun gapBefore(end: String): String = if (end.firstOrNull() in KO_PARTICLE_START) "" else " "
+
+private val KO_PARTICLE_START = setOf('에', '의', '이', '으', '로', '을', '를', '은', '는', '가', '와', '과')
+
 /** The sentence at the top of [page]. */
 fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<HeadlineRun> = when (page) {
     ReplayStoryPage.INTRO -> runs(
         context.getString(R.string.replay_intro_start) to false,
         " " to false,
         "Replay" to true,
-        " " to false,
-        context.getString(R.string.replay_intro_end) to false,
+        gapBefore(context.getString(R.string.replay_intro_end)) to false,
     )
     ReplayStoryPage.MINUTES -> runs(
         context.getString(R.string.replay_minutes_start) to false,
@@ -154,29 +163,25 @@ fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<H
         context.getString(R.string.replay_songs_start) to false,
         " " to false,
         context.replayCount(totalPlays, R.plurals.replay_song_count) to true,
-        " " to false,
-        (if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_songs_end_week) else context.getString(R.string.replay_songs_end)) to false,
+        gapBefore(if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_songs_end_week) else context.getString(R.string.replay_songs_end)) to false,
     )
     ReplayStoryPage.ARTISTS -> runs(
         (if (period == ReplayPeriod.THIS_WEEK) context.getString(R.string.replay_artist_start_week) else context.getString(R.string.replay_artist_start)) to false,
         " " to false,
         context.getString(R.string.replay_artist_focus) to true,
-        " " to false,
-        context.getString(R.string.replay_artist_end) to false,
+        gapBefore(context.getString(R.string.replay_artist_end)) to false,
     )
     ReplayStoryPage.ALBUMS -> runs(
         context.getString(R.string.replay_album_start) to false,
         " " to false,
         context.getString(R.string.replay_album_focus) to true,
-        " " to false,
-        context.getString(R.string.replay_album_end) to false,
+        gapBefore(context.getString(R.string.replay_album_end)) to false,
     )
     ReplayStoryPage.GENRES -> runs(
         context.getString(R.string.replay_genre_start) to false,
         " " to false,
         context.getString(R.string.replay_genre_focus) to true,
-        " " to false,
-        context.getString(R.string.replay_genre_end) to false,
+        gapBefore(context.getString(R.string.replay_genre_end)) to false,
     )
     ReplayStoryPage.HABITS -> runs(
         context.getString(R.string.replay_habits_start) to false,
@@ -191,7 +196,7 @@ fun ReplaySummary.storyHeadline(context: Context, page: ReplayStoryPage): List<H
     ReplayStoryPage.SUMMARY -> runs(
         context.getString(R.string.replay_summary_start) to false,
         " " to false,
-        if (period == ReplayPeriod.THIS_WEEK) "이번 주" to true else label to true,
+        localizedLabel(context) to true, // [KO] tour1201 library-1: not the English "All time" or month name
         " 음악 기록" to false,
     )
 }

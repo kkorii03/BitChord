@@ -690,12 +690,14 @@ private fun ArtistGridCard(
 @Composable
 private fun LocalGroup.albumSubtitle(): String {
     val count = pluralStringResource(R.plurals.song_count_plural, songs.size, songs.size)
+    // [KO] tour1201 library-18: a saved YouTube subtitle keeps its "•"; the row uses one separator.
+    val credit = subtitle.replace(" • ", " · ").replace("•", "·")
     return when {
         // A directory's subtitle is where it is, which is what tells two
         // "Music" folders apart.
-        LocalGroups.isDirectory(browseId) -> if (subtitle.isNotBlank()) "$subtitle · $count" else count
+        LocalGroups.isDirectory(browseId) -> if (subtitle.isNotBlank()) "$credit · $count" else count
         type == BrowseType.PLAYLIST -> "${stringResource(R.string.playlist)} · $count"
-        subtitle.isNotBlank() && subtitle != title -> "$subtitle · $count"
+        subtitle.isNotBlank() && subtitle != title -> "$credit · $count"
         else -> count
     }
 }

@@ -105,6 +105,16 @@ class AppleSubtitleTest {
         assertFalse(isSubtitleTally("50 Cent"))
     }
 
+    // tour1201 library-4: a playlist header drew "장재훈, 트랙 73개" over "플레이리스트 · 73곡".
+    @Test
+    fun aKoreanTrackCountIsATallyNotAName() {
+        assertTrue(isSubtitleTally("트랙 73개"))
+        assertTrue(isSubtitleTally("노래 12곡"))
+        assertTrue(isSubtitleTally("트랙 1,204개"))
+        assertFalse(isSubtitleTally("장재훈"))
+        assertFalse(isSubtitleTally("노래"))
+    }
+
     // tour1201 home-search-2: a music-video card drew "Kis-My-Ft2 • 조회수 809만회".
     @Test
     fun aVideoCardKeepsOnlyItsArtist() {

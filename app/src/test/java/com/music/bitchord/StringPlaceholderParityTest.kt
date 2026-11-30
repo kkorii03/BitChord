@@ -75,8 +75,10 @@ class StringPlaceholderParityTest {
 
     private fun itemLabel(item: String): String = if (item.isEmpty()) "" else "[$item]"
 
+    // The grouping flag ("%1$,d" for "1,648곡") formats the same argument, so it
+    // is read as the plain placeholder.
     private fun placeholders(text: String): List<String> =
-        PLACEHOLDER.findAll(text).map { it.value }.sorted().toList()
+        PLACEHOLDER.findAll(text).map { it.value.replace(",", "") }.sorted().toList()
 
     private fun load(qualifier: String): Map<String, Map<String, String>> {
         val file = File(resDir, "$qualifier/strings.xml")
@@ -130,7 +132,7 @@ class StringPlaceholderParityTest {
         DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
 
     private companion object {
-        val PLACEHOLDER = Regex("""%(?:\d+\$)?[a-zA-Z]""")
+        val PLACEHOLDER = Regex("""%(?:\d+\$)?,?[a-zA-Z]""")
 
         val resDir: File by lazy {
             val projectRoot = File(".").canonicalFile

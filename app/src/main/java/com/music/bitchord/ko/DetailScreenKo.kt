@@ -96,6 +96,8 @@ internal class KoDetailEmptyFlags(
     val smartEmpty: Boolean,
     val folderEmpty: Boolean,
     val smartNeedsSignIn: Boolean,
+    /** tour1201 library-3: a smart list or Liked Music, whose header credit is a description, not an artist. */
+    val smartPage: Boolean,
 )
 
 internal fun koDetailEmptyFlags(
@@ -105,8 +107,10 @@ internal fun koDetailEmptyFlags(
     signedIn: Boolean,
 ): KoDetailEmptyFlags {
     val likedMusicPage = browseId == YtMusicRepository.LIKED_MUSIC
-    val smartEmpty = (SmartPlaylist.of(browseId) != null || likedMusicPage) && songsError
+    val smartPage = SmartPlaylist.of(browseId) != null || likedMusicPage
+    val smartEmpty = smartPage && songsError
     return KoDetailEmptyFlags(
+        smartPage = smartPage,
         likedMusicPage = likedMusicPage,
         smartEmpty = smartEmpty,
         folderEmpty = folderPresent && songsError,

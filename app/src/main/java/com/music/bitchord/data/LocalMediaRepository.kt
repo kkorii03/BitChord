@@ -287,7 +287,7 @@ object LocalMediaRepository {
                 selectionArgs,
                 sortOrder,
             )?.use { cursor ->
-                val columns = AudioColumns(cursor)
+                val columns = AudioColumns(cursor, context.getString(R.string.unknown_artist))
                 // Parsed once for the scan rather than once per row.
                 val treeUri = AppSettings.localMusicFolderUri.value
                 val chosen = if (treeUri.isBlank()) null else selectedFolder(treeUri)
@@ -327,7 +327,7 @@ object LocalMediaRepository {
      * in Local Music. That sameness is what lets a like or a playlist entry
      * made from either be found from the other.
      */
-    private class AudioColumns(cursor: Cursor) {
+    private class AudioColumns(cursor: Cursor, private val unknownArtist: String) {
         val id = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
         val displayName = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
         val title = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -359,7 +359,7 @@ object LocalMediaRepository {
             return Song(
                 videoId = videoIdByUri[contentUri] ?: contentUri,
                 title = songTitle,
-                artist = cursor.getString(artist).cleanTag() ?: "Unknown Artist",
+                artist = cursor.getString(artist).cleanTag() ?: unknownArtist, // [KO] tour1201 library-2
                 thumbnailUrl = trackArtworkUrl(contentUri),
                 durationText = durationMs.takeIf { it > 0 }?.let { formatDuration(it) },
                 albumName = cursor.getString(album).cleanTag(),
@@ -471,7 +471,7 @@ object LocalMediaRepository {
         resolver.query(target, AUDIO_PROJECTION, selection, args, null)?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val videoIdByUri = Downloads.saved.value.entries.associate { (id, saved) -> saved to id }
-            AudioColumns(cursor).song(cursor, videoIdByUri)
+            AudioColumns(cursor, context.getString(R.string.unknown_artist)).song(cursor, videoIdByUri)
         }
     }.getOrNull()
 

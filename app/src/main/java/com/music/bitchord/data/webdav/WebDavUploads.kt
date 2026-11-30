@@ -3,6 +3,7 @@ package com.music.bitchord.data.webdav
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -257,7 +258,9 @@ object WebDavUploads {
         remaining: Int,
         resolve: suspend (ConflictRequest) -> Resolution,
     ): Outcome {
-        val base = WebDavClient.uploadFileName(song.title, song.artist, ext)
+        // [KO] tour1201 library-2: a device file's stand-in credit names no one either.
+        val artist = song.artist.takeUnless { it == context.getString(R.string.unknown_artist) }.orEmpty()
+        val base = WebDavClient.uploadFileName(song.title, artist, ext)
             .removeSuffix(".$ext")
         // In-batch collisions are numbered without troubling the server.
         var fileName = WebDavClient.resolveNumberedName(base, ext, taken)
