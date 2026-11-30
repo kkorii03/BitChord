@@ -316,7 +316,7 @@ class KoMuzoVideoGuardRoundTest {
     fun `a video-radio pick gets no lookup from the walk`() {
         val pick = song("radioPick01", musicVideoType = ATV, videoRadio = true)
         assertEquals("video", walk(pick).verdict)
-        assertNull(source.stream(pick.videoId, StreamRequest.Lossless))
+        assertNull(kotlinx.coroutines.runBlocking { source.stream(pick.videoId, StreamRequest.Lossless) })
         assertEquals(emptyList<String>(), fetch.ids)
     }
 
