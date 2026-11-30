@@ -74,6 +74,8 @@ internal object KoAppSettings {
         // Also only a default: a key typed in Settings (or removed there) wins.
         bundledDeepgramApiKey = context.getString(com.music.bitchord.R.string.default_deepgram_api_key).trim()
         com.music.bitchord.data.lyrics.GroqWhisper.apiKey = context.getString(com.music.bitchord.R.string.default_groq_api_key).trim()
+        // [KO] muzo: baked in after CI like Groq's; blank means Muzo is never offered and never called.
+        KoMuzo.prepare(context, context.getString(com.music.bitchord.R.string.default_muzo_api_key))
     }
 
     // ── Audio quality and downloads ────────────────────────────────────────

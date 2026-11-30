@@ -124,6 +124,22 @@ enum class SourceKind(
         labels = listOf("FLAC", "무손실", "고해상도 무손실", "플러그인"),
         needsServer = true,
         canServeLossless = true,
+        rank = 2, // [KO] muzo: was 1; every built-in moved back one so Muzo can sit ahead of them
+    ),
+
+    /**
+     * [KO] muzo (11-30): a FLAC looked up by the row's own YouTube id at
+     * data.kouzu.in. Identity-exact, so it is asked before the search-based
+     * built-ins and after every source the user added. Never searched, never
+     * asked about a video row, and absent entirely while the build carries no
+     * key — see [com.music.bitchord.ko.KoMuzo].
+     */
+    MUZO(
+        label = "Muzo",
+        detail = "유튜브 곡 ID로 FLAC 원본(최대 24비트)을 찾습니다. 하루 100회까지 무료입니다.",
+        labels = listOf("FLAC", "무손실", "고해상도 무손실"),
+        needsServer = false,
+        canServeLossless = true,
         rank = 1,
     ),
 
@@ -143,7 +159,7 @@ enum class SourceKind(
         labels = listOf("FLAC", "무손실", "채팅 검색"),
         needsServer = false,
         canServeLossless = true,
-        rank = 1,
+        rank = 2, // [KO] muzo: was 1
     ),
 
     JIOSAAVN(
@@ -153,7 +169,7 @@ enum class SourceKind(
         needsServer = false,
         canServeLossless = false,
         worthPrefetching = true,
-        rank = 2,
+        rank = 3, // [KO] muzo: was 2
     ),
 
     /**
@@ -169,7 +185,7 @@ enum class SourceKind(
         labels = listOf("손실 압축", "전체 카탈로그", "라디오"),
         needsServer = false,
         canServeLossless = false,
-        rank = 3,
+        rank = 4, // [KO] muzo: was 3
     ),
     ;
 

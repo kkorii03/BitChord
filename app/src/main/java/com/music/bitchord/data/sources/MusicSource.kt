@@ -86,7 +86,10 @@ data class SourceStream(
      * asking again without the hint can swap in its Atmos sibling.
      */
     val stereoOnly: Boolean = false,
-)
+) {
+    /** [KO] muzo: header names only, so a bearer key never reaches a log line through string interpolation. */
+    override fun toString(): String = com.music.bitchord.ko.koSourceStreamText(this)
+}
 
 /**
  * How much of the stream the caller is willing to pay for.

@@ -274,6 +274,7 @@ object SourceRegistry {
             // refused verification: back in the walk once the backoff lapses,
             // when the next resolve asks the auth service again.
             .filterNot { unverified && it.kind == SourceKind.ADDON && it.bitchordAuth == true }
+            .filterNot { it.kind == SourceKind.MUZO && !com.music.bitchord.ko.KoMuzo.offered() } // [KO] muzo: no key, no Muzo
             .sortedBy { it.kind.rank }
             .mapNotNull { instances[it.id] }
     }
@@ -724,6 +725,7 @@ object SourceRegistry {
         SourceKind.CUSTOM_MODULE -> ModuleSource(config)
         SourceKind.MODULE -> ModuleSource(config)
         SourceKind.JIOSAAVN -> JioSaavnSource(config)
+        SourceKind.MUZO -> com.music.bitchord.ko.KoMuzoSource(config) // [KO] muzo
         SourceKind.TELEGRAM -> TelegramSource(config)
         SourceKind.YOUTUBE -> YouTubeSource(config)
     }
@@ -770,6 +772,7 @@ object SourceRegistry {
             .toString()
 
     private val BUILT_IN_KINDS = listOf(
+        SourceKind.MUZO, // [KO] muzo: seeded on; absent from the walk while the build has no key
         SourceKind.TELEGRAM,
         SourceKind.JIOSAAVN,
         SourceKind.YOUTUBE,

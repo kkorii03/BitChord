@@ -234,6 +234,7 @@ fun SourcesScreen(
             // for.
             val addons = configs.filter { it.kind.isUserAdded }
             val fixed = configs.filterNot { it.kind.isUserAdded }
+                .filterNot { it.kind == SourceKind.MUZO && !com.music.bitchord.ko.KoMuzo.offered() } // [KO] muzo: no key, no row
                 .sortedBy { it.kind.rank }
 
             val row: @Composable (Int, SourceConfig, (@Composable () -> Unit)?) -> Unit =
@@ -814,6 +815,7 @@ private fun SourceRow(
                 SourceKind.CUSTOM_MODULE -> SfIcons.Extension
                 SourceKind.MODULE -> SfIcons.Extension
                 SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
+                SourceKind.MUZO -> SfIcons.MusicNote // [KO] muzo
                 SourceKind.TELEGRAM -> SfIcons.Send
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
             },
