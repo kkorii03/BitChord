@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.data.lyrics.translationLanguageName
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ko.koLyricsSourcesInOrder
 import com.music.bitchord.ko.settingsSwitchColors
 import java.util.Locale
 
@@ -85,6 +86,7 @@ fun LyricsSettingsScreen(
     val hideLyricsPreview by AppSettings.hideLyricsPreview.collectAsStateWithLifecycle()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
     val lyricsSources by AppSettings.lyricsSources.collectAsStateWithLifecycle()
+    val lyricsSourceOrder by AppSettings.lyricsSourceOrder.collectAsStateWithLifecycle()
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val geminiTranslation by AppSettings.geminiTranslation.collectAsStateWithLifecycle()
     val geminiApiKey by AppSettings.geminiApiKey.collectAsStateWithLifecycle()
@@ -146,7 +148,7 @@ fun LyricsSettingsScreen(
                 title = syncedLyricsTitle,
                 subtitle = stringResource(R.string.synced_lyrics_subtitle),
                 trailing = {
-                    Switch(
+                    IosSwitch(
                         checked = syncedLyrics,
                         onCheckedChange = AppSettings::setSyncedLyrics,
                         colors = settingsSwitchColors(),
@@ -164,7 +166,7 @@ fun LyricsSettingsScreen(
                     title = stringResource(R.string.hide_lyrics_preview),
                     subtitle = stringResource(R.string.hide_lyrics_preview_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = hideLyricsPreview,
                             onCheckedChange = AppSettings::setHideLyricsPreview,
                             colors = settingsSwitchColors(),
@@ -179,7 +181,7 @@ fun LyricsSettingsScreen(
                     title = lyricsBlurTitle,
                     subtitle = stringResource(R.string.blur_unfocused_lyrics_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = lyricsBlur,
                             onCheckedChange = AppSettings::setLyricsBlur,
                             colors = settingsSwitchColors(),
@@ -192,8 +194,7 @@ fun LyricsSettingsScreen(
                 SettingsRow(
                     icon = SfIcons.Language,
                     title = lyricsSourcesTitle,
-                    subtitle = lyricsSources
-                        .sortedBy { it.ordinal }
+                    subtitle = koLyricsSourcesInOrder(lyricsSourceOrder, lyricsSources) // [KO] dialog order
                         .joinToString(", ") { it.label }
                         .ifEmpty { stringResource(R.string.no_lyrics_sources_enabled) },
                     trailing = { Chevron() },
@@ -228,7 +229,7 @@ fun LyricsSettingsScreen(
                         },
                     ),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = geminiTranslation && geminiApiKey.isNotBlank(),
                             onCheckedChange = { on ->
                                 if (on && geminiApiKey.isBlank()) onGeminiKey()
@@ -246,7 +247,7 @@ fun LyricsSettingsScreen(
                     title = autoTranslateTitle,
                     subtitle = stringResource(R.string.auto_translate_lyrics_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = autoTranslateLyrics,
                             onCheckedChange = { AppSettings.setAutoTranslateLyrics(it) },
                             colors = settingsSwitchColors(),
@@ -265,7 +266,7 @@ fun LyricsSettingsScreen(
                     ),
                     enabled = !aiTimingMissingKey,
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = autoLyricsTiming && !aiTimingMissingKey,
                             onCheckedChange = {
                                 if (!aiTimingMissingKey) AppSettings.setAutoLyricsTiming(it)
@@ -289,7 +290,7 @@ fun LyricsSettingsScreen(
                     ),
                     enabled = !aiTimingMissingKey,
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = aiTimingAhead && !aiTimingMissingKey,
                             onCheckedChange = {
                                 if (!aiTimingMissingKey) AppSettings.setAiTimingAhead(it)
@@ -338,7 +339,7 @@ fun LyricsSettingsScreen(
                     ),
                     enabled = !aiLyricsMissingKey,
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = aiLyrics && !aiLyricsMissingKey,
                             onCheckedChange = {
                                 if (!aiLyricsMissingKey) AppSettings.setAiLyrics(it)
@@ -358,7 +359,7 @@ fun LyricsSettingsScreen(
                     title = prefetchTranslationTitle,
                     subtitle = stringResource(R.string.prefetch_translation_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = prefetchTranslation,
                             onCheckedChange = { AppSettings.setPrefetchTranslation(it) },
                             colors = settingsSwitchColors(),
@@ -373,7 +374,7 @@ fun LyricsSettingsScreen(
                     title = keepDownloadTranslationTitle,
                     subtitle = stringResource(R.string.keep_download_translation_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = keepDownloadTranslation,
                             onCheckedChange = { AppSettings.setKeepDownloadTranslation(it) },
                             colors = settingsSwitchColors(),
@@ -394,7 +395,7 @@ fun LyricsSettingsScreen(
                         },
                     ),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = lockScreenLyrics && canDrawOverlays,
                             onCheckedChange = { on ->
                                 AppSettings.setLockScreenLyrics(on)

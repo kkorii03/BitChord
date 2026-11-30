@@ -178,6 +178,21 @@ class AddonAuthFailureTest {
         )
     }
 
+    // 12-01 phone tour: a 402 (the host's spent quota) read "Laucs community
+    // addon 애드온 인증이 거부되었습니다. 설정에서 애드온을 다시 연결해 주십시오."
+    // on the source's own row: the name twice, and advice that cannot help.
+    @Test
+    fun `a 402 on the sources screen says the quota is spent, without the name`() = runBlocking {
+        refuseAllWith(402)
+
+        val health = AddonSource(config("Qobuz")).health()
+
+        assertTrue("expected Rejected, got $health", health is SourceHealth.Rejected)
+        val reason = (health as SourceHealth.Rejected).reason
+        assertTrue("a spent quota is not a refused credential: $reason", reason.contains("한도"))
+        assertFalse("the row already names the source: $reason", reason.contains("Qobuz"))
+    }
+
     @Test
     fun `manual upgrades get twelve seconds per source while automatic keeps four`() = runBlocking {
         assertEquals(4_000L, SourceResolver.sourceLookupTimeoutMs(manual = false))

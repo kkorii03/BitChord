@@ -32,7 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,15 +113,16 @@ fun EqualizerScreen(
             .verticalScroll(rememberScrollState())
             .padding(contentPadding),
     ) {
+        SettingsPageTitle(stringResource(R.string.equalizer))
         SettingsGroup(
             footer = stringResource(R.string.equalizer_footer),
-            topSpacing = 8.dp,
+            topSpacing = 0.dp,
         ) {
             SettingsRow(
                 icon = SfIcons.Tune,
                 title = stringResource(R.string.equalizer),
                 trailing = {
-                    Switch(
+                    IosSwitch(
                         checked = enabled,
                         onCheckedChange = {
                             haptics.play(if (it) Haptic.ToggleOn else Haptic.ToggleOff)

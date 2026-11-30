@@ -26,12 +26,13 @@ import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,9 +46,11 @@ import com.music.bitchord.data.DiagnosticsExport
 import com.music.bitchord.data.innertube.MusicGateFallback
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.telegram.TelegramAuthStage
+import com.music.bitchord.ko.koTelegramRowConnected
 import com.music.bitchord.telegram.TelegramClientManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -84,6 +87,11 @@ fun AccountAndScrobblingScreen(
     val spotifyConnected by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
     val youtubePremiumAudio by AppSettings.youtubePremiumAudio.collectAsStateWithLifecycle()
     val telegramState by TelegramClientManager.state.collectAsStateWithLifecycle()
+    // [KO] A signed-in Telegram client rests CLOSED between searches; the saved
+    // login marker says it is still connected. Read off the main thread.
+    val telegramValidated by produceState(false, telegramState.stage) {
+        value = withContext(Dispatchers.IO) { TelegramClientManager.hasValidatedSession() }
+    }
     val musicGated by MusicGateFallback.active.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -132,7 +140,7 @@ fun AccountAndScrobblingScreen(
                     title = stringResource(R.string.youtube_premium_audio),
                     subtitle = stringResource(R.string.youtube_premium_audio_subtitle),
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = youtubePremiumAudio,
                             onCheckedChange = AppSettings::setYoutubePremiumAudio,
                             colors = SwitchDefaults.colors(
@@ -214,7 +222,7 @@ fun AccountAndScrobblingScreen(
                 icon = SfIcons.Send,
                 title = stringResource(R.string.telegram),
                 subtitle = stringResource(
-                    if (telegramState.stage == TelegramAuthStage.READY) {
+                    if (koTelegramRowConnected(telegramState.stage, telegramValidated)) {
                         R.string.connected
                     } else {
                         R.string.tap_to_connect
@@ -255,7 +263,7 @@ fun AccountAndScrobblingScreen(
                         stringResource(R.string.enter_token_to_enable)
                     },
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = listenBrainzEnabled,
                             onCheckedChange = { checked ->
                                 if (checked && listenBrainzToken.isBlank()) {
@@ -279,7 +287,7 @@ fun AccountAndScrobblingScreen(
                         title = stringResource(R.string.scrobble_primary_artist_only),
                         subtitle = stringResource(R.string.scrobble_primary_artist_only_subtitle),
                         trailing = {
-                            Switch(
+                            IosSwitch(
                                 checked = listenBrainzPrimaryArtistOnly,
                                 onCheckedChange = AppSettings::setListenBrainzPrimaryArtistOnly,
                                 colors = SwitchDefaults.colors(
@@ -301,7 +309,7 @@ fun AccountAndScrobblingScreen(
                         stringResource(R.string.tap_to_sign_in)
                     },
                     trailing = {
-                        Switch(
+                        IosSwitch(
                             checked = lastfmEnabled,
                             onCheckedChange = { checked ->
                                 if (checked && lastfmSessionKey.isBlank()) {
@@ -335,7 +343,7 @@ fun AccountAndScrobblingScreen(
                         title = stringResource(R.string.scrobble_tracks),
                         subtitle = stringResource(R.string.scrobble_tracks_subtitle),
                         trailing = {
-                            Switch(
+                            IosSwitch(
                                 checked = lastfmScrobbleEnabled,
                                 onCheckedChange = AppSettings::setLastfmScrobbleEnabled,
                                 colors = SwitchDefaults.colors(
@@ -352,7 +360,7 @@ fun AccountAndScrobblingScreen(
                         title = stringResource(R.string.scrobble_primary_artist_only),
                         subtitle = stringResource(R.string.scrobble_primary_artist_only_subtitle),
                         trailing = {
-                            Switch(
+                            IosSwitch(
                                 checked = lastfmPrimaryArtistOnly,
                                 onCheckedChange = AppSettings::setLastfmPrimaryArtistOnly,
                                 colors = SwitchDefaults.colors(
@@ -370,7 +378,7 @@ fun AccountAndScrobblingScreen(
                             title = stringResource(R.string.now_playing),
                             subtitle = stringResource(R.string.lastfm_now_playing_subtitle),
                             trailing = {
-                                Switch(
+                                IosSwitch(
                                     checked = lastfmNowPlayingEnabled,
                                     onCheckedChange = AppSettings::setLastfmNowPlaying,
                                     colors = SwitchDefaults.colors(

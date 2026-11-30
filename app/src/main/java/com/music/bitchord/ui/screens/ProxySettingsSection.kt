@@ -17,7 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -199,7 +199,7 @@ internal fun ProxySettingsSection() {
                     },
                 ),
                 trailing = {
-                    Switch(
+                    IosSwitch(
                         checked = proxyScope == ProxyScope.ALL_YOUTUBE,
                         onCheckedChange = { checked ->
                             AppSettings.setProxyScope(

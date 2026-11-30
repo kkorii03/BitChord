@@ -5,7 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
@@ -28,7 +28,7 @@ internal fun SettingsGroupScope.KoAdvancedSyncSafetyRows() {
             icon = SfIcons.Clock,
             title = syncSafetyNextPrepTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = syncSafetyNextPrep,
                     onCheckedChange = AppSettings::setSyncSafetyNextPrep,
                     colors = settingsSwitchColors(),
@@ -43,7 +43,7 @@ internal fun SettingsGroupScope.KoAdvancedSyncSafetyRows() {
             icon = SfIcons.Cached,
             title = syncSafetyDownloadRecheckTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = syncSafetyDownloadRecheck,
                     onCheckedChange = AppSettings::setSyncSafetyDownloadRecheck,
                     colors = settingsSwitchColors(),
@@ -58,7 +58,7 @@ internal fun SettingsGroupScope.KoAdvancedSyncSafetyRows() {
             icon = SfIcons.GraphicEq,
             title = syncSafetyHqSyncTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = syncSafetyHqSync,
                     onCheckedChange = AppSettings::setSyncSafetyHqSync,
                     colors = settingsSwitchColors(),
@@ -73,7 +73,7 @@ internal fun SettingsGroupScope.KoAdvancedSyncSafetyRows() {
             icon = SfIcons.Clock,
             title = syncSafetyPerLineTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = syncSafetyPerLine,
                     onCheckedChange = AppSettings::setSyncSafetyPerLine,
                     colors = settingsSwitchColors(),

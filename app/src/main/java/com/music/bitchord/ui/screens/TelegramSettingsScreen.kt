@@ -12,7 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -82,7 +82,6 @@ fun TelegramSettingsScreen(
         )
 
         SettingsGroup(
-            header = stringResource(R.string.telegram),
             footer = stringResource(R.string.telegram_privacy),
             topSpacing = 0.dp,
         ) {
@@ -193,7 +192,7 @@ fun TelegramSettingsScreen(
                                 title = chat.title,
                                 subtitle = chatKindLabel(chat.kind),
                                 trailing = {
-                                    Switch(
+                                    IosSwitch(
                                         checked = chat.id in selectedChats,
                                         onCheckedChange = { checked ->
                                             TelegramClientManager.setChatSelected(chat.id, checked)

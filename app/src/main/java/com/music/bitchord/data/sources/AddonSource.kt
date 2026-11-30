@@ -60,6 +60,10 @@ class AddonSource(
     @Volatile
     private var lastAuthFailureAtMs: Long = 0L
 
+    /** The HTTP status of that refusal: a 402 is a spent quota, not a bad credential. */
+    @Volatile
+    private var lastAuthStatus: Int = 0
+
     /**
      * Rows this addon has recently handed over, by their own track id.
      *
@@ -218,7 +222,7 @@ class AddonSource(
                 // ten-minute manifest cache and still report `Ok`.
                 val probeFailure = client.probeSearch().exceptionOrNull()
                 if (probeFailure is AddonAuthException) {
-                    noteAuthFailure()
+                    noteAuthFailure(probeFailure.status)
                     return@fold SourceHealth.Rejected(authRejectedReason())
                 }
                 // The auth service itself being unreachable is the connection,
@@ -265,7 +269,7 @@ class AddonSource(
                 }
                 val reason = failure.message ?: "애드온에 연결할 수 없습니다"
                 if (failure is AddonAuthException) {
-                    SourceHealth.Rejected(authRejectedReason())
+                    SourceHealth.Rejected(authRejectedReason(failure.status))
                 } else if (failure is AddonException) {
                     SourceHealth.Rejected(reason)
                 } else {
@@ -335,7 +339,7 @@ class AddonSource(
                 if (failure is CancellationException) throw failure
                 TrackLog.w(TAG, "${config.displayName}: search failed — ${failure.message}")
                 if (failure is AddonAuthException) {
-                    noteAuthFailure()
+                    noteAuthFailure(failure.status)
                 } else {
                     // The empty list below reads as "this catalogue does not
                     // have it" unless the failure is reported, and the resolver
@@ -442,7 +446,7 @@ class AddonSource(
                     TrackLog.w(TAG, "${config.displayName}: stream failed for $trackId — ${failure?.message}")
                 }
                 if (failure is AddonAuthException) {
-                    noteAuthFailure()
+                    noteAuthFailure(failure.status)
                     // The row's own URL is not a way around a refused
                     // credential: handing it back would make this look like a
                     // successful match and clear the source's rest, hiding the
@@ -658,11 +662,21 @@ class AddonSource(
         client.clearCompletedTrackCalls()
     }
 
-    /** The same words a manual upgrade uses when this source refuses its credential. */
-    private fun authRejectedReason(): String =
-        "${config.displayName} 애드온 인증이 거부되었습니다. 설정에서 애드온을 다시 연결해 주십시오."
+    /**
+     * The same words a manual upgrade uses when this source refuses its
+     * credential. Shown on the source's own row, so it does not repeat the
+     * name. A 402 is the host's spent upstream quota, which reconnecting
+     * cannot fix, so it says to wait instead.
+     */
+    private fun authRejectedReason(status: Int = lastAuthStatus): String =
+        if (status == 402) {
+            "애드온의 사용 한도가 다 찼습니다. 잠시 후 다시 시도합니다."
+        } else {
+            "애드온 인증이 거부되었습니다. 애드온을 다시 연결해 주십시오."
+        }
 
-    private fun noteAuthFailure() {
+    private fun noteAuthFailure(status: Int) {
+        lastAuthStatus = status
         lastAuthFailureAtMs = System.currentTimeMillis()
         SourceResolver.reportSourceAuthFailure(config.id)
     }

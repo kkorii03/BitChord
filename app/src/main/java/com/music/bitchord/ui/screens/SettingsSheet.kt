@@ -725,10 +725,6 @@ fun SettingsScreen(
         ) {
             // [KO] fork-only playback rows restored over v1.9.
             KoPlaybackTopRows() // [KO] playback-extras
-            val preferMusicOnlyTitle = stringResource(R.string.prefer_music_only)
-            row(preferMusicOnlyTitle, "video", "audio", "music video") {
-                KoPreferMusicOnlyRow(preferMusicOnlyTitle, preferMusicOnly) // [KO] prefer-music-only
-            }
             KoSkipPartsRows() // [KO] skip-parts
             val outputPrecisionTitle = stringResource(R.string.output_precision)
             val outputRouteLabel = stringResource(koOutputRouteLabelRes(outputStatus.routeKind)) // [KO] output-route
@@ -3123,7 +3119,9 @@ fun SettingsChoicePage(
                     detail = { stringResource(R.string.quality_hourly, it.detail, it.hourly) },
                     footer = stringResource(
                         R.string.audio_quality_connection,
-                        stringResource(if (wifi) R.string.wifi else R.string.mobile_data).lowercase(Locale.getDefault()),
+                        // [KO] only "mobile data" reads lower-case mid-sentence; Wi-Fi keeps its capitals.
+                        stringResource(if (wifi) R.string.wifi else R.string.mobile_data)
+                            .let { if (wifi) it else it.lowercase(Locale.getDefault()) },
                     ),
                 ) { quality ->
                     // Writes the one ceiling being edited and nothing else —

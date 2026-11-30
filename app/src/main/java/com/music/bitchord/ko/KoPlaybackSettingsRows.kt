@@ -8,7 +8,7 @@ import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
@@ -32,7 +32,7 @@ internal fun SettingsGroupScope.KoPlaybackTopRows() {
             icon = SfIcons.Bluetooth,
             title = resumeOnHeadphonesTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = resumeOnHeadphones,
                     onCheckedChange = { AppSettings.setResumeOnHeadphones(it) },
                     colors = settingsSwitchColors(),
@@ -47,7 +47,7 @@ internal fun SettingsGroupScope.KoPlaybackTopRows() {
             icon = SfIcons.AutoAwesome,
             title = personalisedAutoplayTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = personalisedAutoplay,
                     onCheckedChange = AppSettings::setPersonalisedAutoplay,
                     colors = settingsSwitchColors(),
@@ -62,7 +62,7 @@ internal fun SettingsGroupScope.KoPlaybackTopRows() {
             icon = SfIcons.SmartDisplay,
             title = videoRadioTitle,
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = videoRadio,
                     onCheckedChange = AppSettings::setVideoRadio,
                     colors = settingsSwitchColors(),
@@ -85,7 +85,7 @@ internal fun SettingsGroupScope.KoSkipPartsRows() {
             title = skipNonMusicPartsTitle,
             subtitle = stringResource(R.string.skip_non_music_parts_subtitle),
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = skipNonMusicParts,
                     onCheckedChange = AppSettings::setSkipNonMusicParts,
                     colors = settingsSwitchColors(),
@@ -133,7 +133,7 @@ internal fun SettingsGroupScope.KoPlaybackPrivacyRows() {
             title = privateListeningTitle,
             subtitle = stringResource(R.string.private_listening_subtitle),
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = privateListening,
                     onCheckedChange = {
                         AppSettings.setPrivateListening(it, PrivateListeningSource.SETTINGS)
@@ -156,7 +156,7 @@ internal fun SettingsGroupScope.KoPlaybackPrivacyRows() {
             title = widgetOpensPlayerTitle,
             subtitle = stringResource(R.string.widget_opens_player_subtitle),
             trailing = {
-                Switch(
+                IosSwitch(
                     checked = widgetOpensPlayer,
                     onCheckedChange = AppSettings::setWidgetOpensPlayer,
                     colors = settingsSwitchColors(),

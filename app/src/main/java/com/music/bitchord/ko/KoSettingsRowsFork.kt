@@ -8,7 +8,7 @@ import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Switch
+import com.music.bitchord.ui.components.IosSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,7 +27,9 @@ internal fun KoWifiQualityRow(
         icon = SfIcons.Wifi,
         title = title,
         value = value,
-        badge = badge,
+        // A second line, not a badge: beside a long value like 고해상도 무손실
+        // the one-line badge was clipped to 사용.
+        subtitle = badge,
         onClick = onClick,
     )
 }
@@ -43,7 +45,7 @@ internal fun KoCellularQualityRow(
         icon = SfIcons.SignalCellularAlt,
         title = title,
         value = value,
-        badge = badge,
+        subtitle = badge,
         onClick = onClick,
     )
 }
@@ -66,7 +68,7 @@ internal fun KoDolbyAtmosRow(
         ),
         enabled = supported,
         trailing = {
-            Switch(
+            IosSwitch(
                 checked = checked && supported,
                 onCheckedChange = AppSettings::setDolbyAtmos,
                 enabled = supported,
@@ -91,7 +93,7 @@ internal fun KoSkipSilenceRow(
         // implementation differs.
         subtitle = stringResource(R.string.skip_silence_subtitle),
         trailing = {
-            Switch(
+            IosSwitch(
                 checked = checked,
                 onCheckedChange = AppSettings::setSkipSilence,
                 colors = settingsSwitchColors(),
@@ -122,7 +124,7 @@ internal fun KoSpatialAudioRow(
             stringResource(R.string.spatial_audio_subtitle)
         },
         trailing = {
-            Switch(
+            IosSwitch(
                 checked = checked,
                 onCheckedChange = AppSettings::setSpatialAudio,
                 colors = settingsSwitchColors(),
@@ -141,32 +143,12 @@ internal fun KoAutomixRow(
         icon = SfIcons.AutoAwesome,
         title = title,
         trailing = {
-            Switch(
+            IosSwitch(
                 checked = checked,
                 onCheckedChange = AppSettings::setSmartFadeEnabled,
                 colors = settingsSwitchColors(),
             )
         },
         onClick = { AppSettings.setSmartFadeEnabled(!checked) },
-    )
-}
-
-@Composable
-internal fun KoPreferMusicOnlyRow(
-    title: String,
-    checked: Boolean,
-) {
-    SettingsRow(
-        icon = SfIcons.SmartDisplay,
-        title = title,
-        subtitle = stringResource(R.string.prefer_music_only_subtitle),
-        trailing = {
-            Switch(
-                checked = checked,
-                onCheckedChange = AppSettings::setPreferMusicOnly,
-                colors = settingsSwitchColors(),
-            )
-        },
-        onClick = { AppSettings.setPreferMusicOnly(!checked) },
     )
 }

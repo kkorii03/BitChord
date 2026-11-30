@@ -130,7 +130,7 @@ enum class DownloadQuality(
     val keepsLossless: Boolean,
 ) {
     STANDARD(128, "고효율", "용량을 가장 아끼는 음질", "~4 MB", false),
-    HIGH(Int.MAX_VALUE, "고품질", "제공되는 최상의 음질", "~8 MB", false),
+    HIGH(Int.MAX_VALUE, "고품질", "손실 압축 중 최고 음질", "~8 MB", false),
     LOSSLESS(
         Int.MAX_VALUE,
         "무손실",
