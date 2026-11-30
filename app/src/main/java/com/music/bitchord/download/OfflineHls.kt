@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
+import java.security.MessageDigest
 
 /**
  * An offline copy of an unencrypted HLS media playlist.  This deliberately
@@ -59,6 +60,10 @@ internal object OfflineHls {
                 }
                 localNames[remote] = local
                 onProgress((index + 1).toLong(), references.distinct().size.toLong())
+                // Segment lengths are not known ahead of the fetch, so this can
+                // only ask for the headroom — but a package that has filled the
+                // device should stop here rather than after the last segment.
+                DownloadStore.requireTransferSpace(context, null)
             }
             val localPlaylist = playlist
                 .replace(Regex("""(URI=\")([^\"]+)(\")""")) { match ->
@@ -72,3 +77,9 @@ internal object OfflineHls {
         }
     }
 }
+
+/** Collision-resistant offline package directory name, unlike a 32-bit hashCode. */
+internal fun offlinePackageDirName(id: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(id.toByteArray(Charsets.UTF_8))
+    .joinToString("") { "%02x".format(it) }
+    .take(16)

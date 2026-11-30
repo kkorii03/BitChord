@@ -17,12 +17,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * One OkHttp client for the whole app.
+ * One shared OkHttp transport for the whole app, with a WebDAV-authenticated
+ * wrapper for the configured WebDAV server. Both clients share the dispatcher,
+ * connection pool and DNS. Callers talking to third-party source endpoints use
+ * [transportClient], so a hostname match cannot attach the WebDAV credential.
  *
- * This matters: googlevideo binds a stream URL to the connection context of
+ * Sharing matters: googlevideo binds a stream URL to the connection context of
  * the `player` request that minted it. If Innertube and ExoPlayer used
  * separate HTTP stacks they could resolve to different addresses (v4 vs v6)
- * and the media fetch would come back 403. Sharing the client keeps DNS,
+ * and the media fetch would come back 403. Sharing the transport keeps DNS,
  * address family and connection pooling identical for both.
  *
  * That sharing has a cost the defaults don't budget for. Every request the
@@ -30,7 +33,7 @@ import java.util.concurrent.atomic.AtomicLong
  * `next`-endpoint fetches, [ChunkedDataSource][com.music.bitchord.playback.ChunkedDataSource]
  * and [AudioCache][com.music.bitchord.playback.AudioCache]'s multi-megabyte
  * chunk downloads, and every [StreamResolver] probe — funnels through this
- * one client, and OkHttp's stock [Dispatcher] allows only 5 requests in
+ * transport, and OkHttp's stock [Dispatcher] allows only 5 requests in
  * flight to a single host at a time. A track streaming while its successor
  * pre-caches is two or three of those requests already; a resolve running
  * alongside them queues behind whichever is occupying the rest — invisibly,
@@ -153,6 +156,9 @@ object Http {
         override fun lookup(hostname: String): List<InetAddress> = ipv4First(Dns.SYSTEM.lookup(hostname))
     }
 
+    // [KO] up1101: the WebDAV credential is no longer part of the base stack.
+    // Each client below that should carry it adds [webDavInterceptor] itself;
+    // [transportClient] never does (upstream 27df62c0e).
     private fun buildClient(withProxy: Boolean): OkHttpClient = OkHttpClient.Builder()
         .dns(ipv4FirstDns)
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -172,17 +178,36 @@ object Http {
                 proxyAuthenticator(com.music.bitchord.data.net.YouTubeProxy.proxyAuthenticator)
             }
         }
-        .addInterceptor(webDavInterceptor)
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 
-    val client: OkHttpClient = buildClient(withProxy = true)
+    private val baseClient: OkHttpClient = buildClient(withProxy = true)
+
+    /**
+     * Shared transport without ambient WebDAV credentials.
+     *
+     * Untrusted and third-party endpoints must use this client. A hostname that
+     * happens to match the configured WebDAV server must not receive its Basic
+     * credential just because another subsystem is making the request.
+     */
+    val transportClient: OkHttpClient = baseClient
+
+    /**
+     * The shared client plus the WebDAV credential for requests aimed at the
+     * configured server. WebDAV listings, its media fetches and WebDAV cover
+     * loads use this client; addon and module endpoints use [transportClient].
+     */
+    val client: OkHttpClient = baseClient.newBuilder()
+        .addInterceptor(webDavInterceptor)
+        .build()
 
     /**
      * The same stack without any proxy, for the one direct retry a request
      * makes when the proxy route is found dead.
      */
-    internal val directClient: OkHttpClient = buildClient(withProxy = false)
+    internal val directClient: OkHttpClient = buildClient(withProxy = false).newBuilder()
+        .addInterceptor(webDavInterceptor)
+        .build()
 
     /**
      * The same stack again, with every YouTube request pinned to the proxy.
@@ -196,5 +221,6 @@ object Http {
     val proxyMediaClient: OkHttpClient = buildClient(withProxy = false).newBuilder()
         .proxySelector(com.music.bitchord.data.net.YouTubeProxy.forceYouTubeProxySelector)
         .proxyAuthenticator(com.music.bitchord.data.net.YouTubeProxy.proxyAuthenticator)
+        .addInterceptor(webDavInterceptor)
         .build()
 }

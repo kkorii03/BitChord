@@ -66,9 +66,9 @@ internal object KoStreamProbe {
      */
     private const val PROBE_TIMEOUT_MS = 2_500L
 
-    /** [Http.client]'s connection pool and DNS, bounded per call rather than per read. */
+    /** [Http.transportClient]'s connection pool and DNS (no WebDAV credential: an addon host is third-party, up1101), bounded per call rather than per read. */
     private val client: OkHttpClient by lazy {
-        Http.client.newBuilder()
+        Http.transportClient.newBuilder()
             .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .build()
     }

@@ -68,10 +68,10 @@ internal object KoCrossfadeGain {
 
 
     /** [KO] crossfade-headroom — same smooth trim the controller applies mid-blend. */
-    fun headroomFor(incomingGain: Float, outgoingGain: Float): Float {
-        val sum = incomingGain + outgoingGain
-        return if (sum <= 1f) 1f else 1f / kotlin.math.sqrt(sum)
-    }
+    // up1101: follows upstream PBK-02 (1 / sum, correlated peaks capped at full
+    // scale), so a bail starts from exactly the trim the blend was using.
+    fun headroomFor(incomingGain: Float, outgoingGain: Float): Float =
+        com.music.bitchord.playback.crossfadeHeadroom(incomingGain, outgoingGain)
 
     fun progress(elapsedMs: Long, spanMs: Long): Float {
         if (spanMs <= 0L) return 1f

@@ -56,6 +56,23 @@ internal object KoDownloadRecords {
     @Volatile
     private var recordsReadable = false
 
+    /**
+     * up1101: the same for the collection record, which names the artwork of
+     * downloaded albums and playlists. Upstream's artwork reclaim (DAT-09) treats
+     * a cover nothing names as orphaned, so an undecodable record must stop it.
+     */
+    @Volatile
+    private var collectionsReadable = false
+
+    /**
+     * Whether every download record was decoded, so a sweep may treat what they
+     * do not name as unreferenced. Opens the record first.
+     */
+    fun readableForSweep(): Boolean {
+        open()
+        return opened && recordsReadable && collectionsReadable
+    }
+
     private val openLock = Any()
     private val suspectSerializer = MapSerializer(String.serializer(), Long.serializer())
 
@@ -91,6 +108,11 @@ internal object KoDownloadRecords {
         StartupWork.background("downloads") {
             open()
             DownloadStore.cleanupAbandoned(context, offlinePackageRoots())
+            // up1101: upstream DAT-09's artwork reclaim, after the record is in
+            // (it is the reference) and only when it could be read; see
+            // Downloads.reclaimOrphanedArtwork. The package half of DAT-09 is
+            // the sweep above, which already covers offline-hls.
+            Downloads.reclaimOrphanedArtworkNow(context)
         }
     }
 
@@ -150,11 +172,11 @@ internal object KoDownloadRecords {
                     Downloads.prefs.getString(KEY_MV_SOUND_SUSPECTS, null) ?: "{}",
                 )
             }.getOrDefault(emptyMap())
-            Downloads.setCollections(
-                runCatching {
-                    Downloads.decodeCollections(Downloads.prefs)
-                }.getOrDefault(emptyMap()),
-            )
+            val collections = runCatching {
+                Downloads.decodeCollections(Downloads.prefs)
+            }
+            Downloads.setCollections(collections.getOrDefault(emptyMap()))
+            collectionsReadable = collections.isSuccess
             opened = true
         }
     }

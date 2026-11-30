@@ -65,9 +65,7 @@ object LyricsOverrideFile {
         val lines = entry.lines.map { it.toLine() }
             .takeIf { parsed -> parsed.any { it.text.isNotBlank() } }
             ?: return@synchronized null
-        val source = entry.source?.let { name ->
-            LyricsSource.entries.firstOrNull { it.name == name }
-        }
+        val source = entry.source?.let(LyricsSource::fromSaved)
         Stored(lines, source, entry.savedAt, Kind.of(entry.kind))
     }
 

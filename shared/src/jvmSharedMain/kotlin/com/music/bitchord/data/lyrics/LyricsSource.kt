@@ -69,21 +69,6 @@ enum class LyricsSource(
         detail = "BetterLyrics를 통한 QQ Music 노래방 타이밍",
         wordSynced = true,
     ),
-    PAXSENIX(
-        label = "PaxSenix",
-        detail = "기존 키 없는 제공처를 통한 Apple Music 타이밍",
-        wordSynced = true,
-    ),
-    PAXSENIX_SPOTIFY(
-        label = "PaxSenix: Spotify",
-        detail = "PaxSenix 대체가 있는 Spotify 가사, API 키 필요",
-        wordSynced = false,
-    ),
-    PAXSENIX_MUSIXMATCH(
-        label = "PaxSenix: Musixmatch",
-        detail = "PaxSenix 대체가 있는 Musixmatch 타이밍, API 키 필요",
-        wordSynced = true,
-    ),
     LYRICS_PLUS(
         label = "LyricsPlus",
         detail = "커뮤니티 미러에서 음절 단위",
@@ -165,11 +150,6 @@ enum class LyricsSource(
         detail = "줄 단위만, 항상 접속 가능",
         wordSynced = false,
     ),
-    MUSIXMATCH(
-        label = "Musixmatch",
-        detail = "줄 단위, 가장 큰 가사 데이터베이스",
-        wordSynced = false,
-    ),
     GENIUS(
         label = "Genius",
         detail = "일반 텍스트 대체, 방대한 웹 카탈로그",
@@ -189,6 +169,24 @@ enum class LyricsSource(
     ;
 
     companion object {
+        /**
+         * [KO] up1101: the source of a sheet saved to disk (override file, embedded tag). Names of
+         * the removed PaxSenix/Musixmatch sources map to a kept source timed the same way (to the
+         * record, never the video), so a saved sheet keeps its measured timing on video rows.
+         * Settings and caches do not use this: they keep dropping the removed names.
+         */
+        fun fromSaved(name: String): LyricsSource? =
+            entries.firstOrNull { it.name == name } ?: removedSaved[name]
+
+        private val removedSaved: Map<String, LyricsSource> by lazy {
+            mapOf(
+                "PAXSENIX" to BETTER_LYRICS,
+                "PAXSENIX_SPOTIFY" to LRCLIB,
+                "PAXSENIX_MUSIXMATCH" to LRCLIB,
+                "MUSIXMATCH" to LRCLIB,
+            )
+        }
+
         /** Every source a listener can see and choose, in default priority. */
         val offered: List<LyricsSource> = entries.filterNot { it.hidden }
 
@@ -216,7 +214,10 @@ enum class LyricsSource(
             val known = saved.filter { it in offered }.distinct().map { it.name }
             // Sources added on or after 11-07: a saved old default never had them.
             val added = setOf(SYNCLRC.name, QQ_MUSIC.name, SODA.name)
-            return if (known.filterNot { it in added } == DEFAULT_BEFORE_1107) offered else ordered(saved)
+            // [KO] up1101: PaxSenix and Musixmatch were removed (upstream 1.10.1), so an old saved
+            // default now parses without their names; compare against the old default minus them.
+            val oldDefault = DEFAULT_BEFORE_1107.filter { name -> entries.any { it.name == name } }
+            return if (known.filterNot { it in added } == oldDefault) offered else ordered(saved)
         }
 
         fun ordered(saved: List<LyricsSource>): List<LyricsSource> {

@@ -18,7 +18,7 @@ class ProviderConsensusTest {
         val verdict = ProviderConsensus.judge(
             listOf(
                 answer("KUGOU", 10_000L),
-                answer("PAXSENIX", 5_541L),
+                answer("BINI_LYRICS", 5_541L),
                 answer("LRC_RED", 5_561L),
             ),
             used = "KUGOU",
@@ -35,7 +35,7 @@ class ProviderConsensusTest {
         val verdict = ProviderConsensus.judge(
             listOf(
                 answer("KUGOU", 10_000L),
-                answer("PAXSENIX", 10_040L),
+                answer("BINI_LYRICS", 10_040L),
                 answer("LRC_RED", 9_880L),
             ),
             used = "KUGOU",
@@ -50,7 +50,7 @@ class ProviderConsensusTest {
             listOf(
                 answer("KUGOU", 10_000L),
                 answer("LRC_RED", 10_000L),
-                answer("PAXSENIX", 5_541L),
+                answer("BINI_LYRICS", 5_541L),
             ),
             used = "KUGOU",
         )
@@ -66,7 +66,7 @@ class ProviderConsensusTest {
         )
         // Only two of its lines are the same words as the used sheet's.
         val other = ProviderConsensus.Candidate(
-            provider = "PAXSENIX",
+            provider = "BINI_LYRICS",
             firstLineMs = 5_541L,
             lines = listOf(
                 LyricLine(5_541L, "line 0"),

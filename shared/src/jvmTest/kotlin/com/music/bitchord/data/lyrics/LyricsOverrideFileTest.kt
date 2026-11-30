@@ -75,13 +75,13 @@ class LyricsOverrideFileTest {
         )
         assertTrue(
             LyricsOverrideFile.write(
-                file, "two", LrcLib.parseLrc("[00:02.00]two line"), LyricsSource.MUSIXMATCH,
+                file, "two", LrcLib.parseLrc("[00:02.00]two line"), LyricsSource.KUGOU,
                 kind = LyricsOverrideFile.Kind.USER,
             ),
         )
 
         assertEquals("one line", LyricsOverrideFile.read(file, "one")?.lines?.single()?.text)
-        assertEquals(LyricsSource.MUSIXMATCH, LyricsOverrideFile.read(file, "two")?.source)
+        assertEquals(LyricsSource.KUGOU, LyricsOverrideFile.read(file, "two")?.source)
         assertEquals(LyricsOverrideFile.Kind.USER, LyricsOverrideFile.read(file, "two")?.kind)
     }
 

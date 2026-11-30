@@ -70,6 +70,8 @@ import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.AudioRouting
+import com.music.bitchord.playback.audio.LosslessOutput
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.dsd.DsdFilter
 import com.music.bitchord.playback.dsd.DsdFormat
@@ -105,18 +107,44 @@ import kotlin.math.min
  *    AudioTrack route can carry. [outputExact] is the sink's own verdict on
  *    that; see `PrecisionAudioSink.publishOutputExactness`.
  *
- * Exactness here stops at the app: Android's mixer may still resample what
- * leaves it. The exclusive output ([bitPerfect], set under Settings → Bit-perfect
- * output) is the one path where it reaches the DAC unchanged, and every DSP
- * stage is bypassed there, so only the source itself can make it inexact.
+ * Exactness here stops at the app and at integer sample values: Android's
+ * mixer may still resample what leaves it, and a lossy decoder that happens to
+ * emit integer PCM (no encoder priming) is not detected. The exclusive output
+ * ([bitPerfect], set under Settings → Bit-perfect output) is the one path where
+ * the samples reach the DAC unchanged, and every DSP stage is bypassed there.
+ * The verdict below therefore says "integer-exact", not "source lossless".
  */
 internal enum class BitExactVerdict {
     DsdToPcm,
+    // v1.10.1: the exclusive-output outcomes, kept as values like the rest so
+    // the truth table stays testable without a Compose runtime.
+    DacLimited,
+    IntegerExact,
+    MixerUnverified,
+    NotLosslessSource,
     Loudness,
     Equalizer,
     Spatial,
+    BluetoothLossy,
     Exact,
     Downstream,
+}
+
+// [KO] v1.10.1's "Direct" row wording, kept as a helper as upstream made it,
+// but in Korean like the rest of this dialog's output-device rows. A direct
+// AudioTrack is only *requested*; whether the mixer was really bypassed is
+// not observable, so it is not reported as active any more.
+internal fun directStatusText(
+    bitPerfectDriver: String?,
+    directPlaybackActual: Boolean,
+    directPlaybackRejected: Boolean,
+    directPlaybackSupported: Boolean,
+): String = when {
+    bitPerfectDriver != null -> "활성($bitPerfectDriver, 믹서 우회)"
+    directPlaybackActual -> "요청됨(Direct AudioTrack, 믹서 우회 확인 안 됨)"
+    directPlaybackRejected -> "거부됨"
+    directPlaybackSupported -> "지원됨 (프레임워크 믹스)"
+    else -> "지원 안 됨 (믹스 경로)"
 }
 
 /**
@@ -134,6 +162,8 @@ internal fun bitExactVerdict(
     loudnessActive: Boolean,
     eqActive: Boolean,
     spatialActive: Boolean,
+    bluetooth: Boolean = false,
+    bluetoothCodec: String? = null,
 ): BitExactVerdict = when {
     // Not a fault to fix: there is no DSD output path (native DSD or DoP)
     // here, so the PCM conversion is a deviation every DSD track carries,
@@ -142,16 +172,58 @@ internal fun bitExactVerdict(
     loudnessActive -> BitExactVerdict.Loudness
     eqActive -> BitExactVerdict.Equalizer
     spatialActive -> BitExactVerdict.Spatial
+    // aptX Lossless is the one bit-exact A2DP codec; calling it a
+    // lossy re-encode here would be wrong. LDAC/LHDC pass the addon gate but are lossy.
+    bluetooth && bluetoothCodec?.let(LosslessOutput::isBitExactBluetoothCodec) != true ->
+        BitExactVerdict.BluetoothLossy
     outputExact -> BitExactVerdict.Exact
     else -> BitExactVerdict.Downstream
 }
 
+/**
+ * The exclusive output's verdict, or null when the exclusive output is not
+ * carrying this track (then [bitExactVerdict] above decides). Every DSP stage
+ * is bypassed on the exclusive output, so the only question left is whether
+ * the samples are integer-exact; the source's own losslessness is not
+ * observable at the sink. The Android mixer request cannot be read back
+ * through public APIs, so an unverified one is reported as such.
+ */
+internal fun bitPerfectVerdict(dsd: Boolean, bitPerfect: BitPerfectOutput.Status): BitExactVerdict? = when {
+    dsd || !bitPerfect.active -> null
+    bitPerfect.dacLimited -> BitExactVerdict.DacLimited
+    bitPerfect.exact && bitPerfect.verified -> BitExactVerdict.IntegerExact
+    bitPerfect.exact -> BitExactVerdict.MixerUnverified
+    else -> BitExactVerdict.NotLosslessSource
+}
+
 @Composable
-private fun BitExactVerdict.label(outputExactDetail: String?): String = when (this) {
+private fun BitExactVerdict.label(
+    outputExactDetail: String?,
+    bitPerfect: BitPerfectOutput.Status = BitPerfectOutput.Status(),
+    bluetoothCodec: String? = null,
+): String = when (this) {
     BitExactVerdict.DsdToPcm -> stringResource(R.string.pipeline_bit_exact_dsd)
+    BitExactVerdict.DacLimited -> stringResource(
+        R.string.pipeline_bit_exact_dac_limited,
+        bitPerfect.sourceBits.toString(),
+        rateText(bitPerfect.sourceRateHz),
+        bitPerfect.deviceName.orEmpty(),
+    )
+    // [KO] v1.10.1 says "integer-exact", not "bit-perfect": a lossy decoder
+    // that emits integer PCM is not detected at the sink.
+    BitExactVerdict.IntegerExact -> "예 — ${bitPerfect.deviceName.orEmpty()}까지 정수 일치"
+    // [KO] No string resource for these two v1.10.1 outcomes yet (upstream
+    // wrote them as English literals); Korean literals like this dialog's
+    // other output-device rows.
+    BitExactVerdict.MixerUnverified -> "확인 안 됨 — Android 믹서 요청"
+    BitExactVerdict.NotLosslessSource -> stringResource(R.string.pipeline_bit_exact_not_lossless)
     BitExactVerdict.Loudness -> stringResource(R.string.pipeline_bit_exact_loudness)
     BitExactVerdict.Equalizer -> stringResource(R.string.pipeline_bit_exact_eq)
     BitExactVerdict.Spatial -> stringResource(R.string.pipeline_bit_exact_spatial)
+    BitExactVerdict.BluetoothLossy -> stringResource(
+        R.string.pipeline_bit_exact_downstream,
+        "손실 블루투스${bluetoothCodec?.let { " ($it)" }.orEmpty()} 재인코딩",
+    )
     BitExactVerdict.Exact -> {
         val yes = stringResource(R.string.pipeline_bit_exact_yes)
         if (outputExactDetail.isNullOrBlank()) yes else "$yes ($outputExactDetail)"
@@ -170,6 +242,8 @@ private fun BitExactVerdict.label(outputExactDetail: String?): String = when (th
 // [KO] Localised: v1.9 brought this back as English literals inside the Korean
 // dialog. The non-bit-perfect branches reuse [BitExactVerdict.label], whose
 // order (DSD, loudness, EQ, spatial, sink) is the same as the old literals'.
+// v1.10.1 adds the verified/unverified exclusive split and the Bluetooth
+// re-encode branch; both live in the pure functions above.
 @Composable
 internal fun bitExactVerdict(
     dsd: Boolean,
@@ -179,17 +253,12 @@ internal fun bitExactVerdict(
     loudnessActive: Boolean,
     eqActive: Boolean,
     spatialActive: Boolean,
-): String = when {
-    !dsd && bitPerfect.active && bitPerfect.dacLimited -> stringResource(
-        R.string.pipeline_bit_exact_dac_limited,
-        bitPerfect.sourceBits.toString(),
-        rateText(bitPerfect.sourceRateHz),
-        bitPerfect.deviceName.orEmpty(),
-    )
-    !dsd && bitPerfect.active && bitPerfect.exact ->
-        stringResource(R.string.pipeline_bit_exact_bit_perfect, bitPerfect.deviceName.orEmpty())
-    !dsd && bitPerfect.active -> stringResource(R.string.pipeline_bit_exact_not_lossless)
-    else -> bitExactVerdict(dsd, outputExact, loudnessActive, eqActive, spatialActive).label(outputExactDetail)
+    bluetooth: Boolean = false,
+    bluetoothCodec: String? = null,
+): String {
+    val verdict = bitPerfectVerdict(dsd, bitPerfect)
+        ?: bitExactVerdict(dsd, outputExact, loudnessActive, eqActive, spatialActive, bluetooth, bluetoothCodec)
+    return verdict.label(outputExactDetail, bitPerfect, bluetoothCodec)
 }
 
 /**
@@ -554,6 +623,8 @@ fun AudioPipelineDialog(
                         loudnessActive = loudnessNormalization && outputStatus.loudnessGainDb != null,
                         eqActive = eqEnabled,
                         spatialActive = spatialAudio,
+                        bluetooth = outputStatus.routeKind == AudioRouting.Kind.BLUETOOTH,
+                        bluetoothCodec = outputStatus.bluetoothTelemetry?.codecName,
                     ),
                 )
             }
@@ -589,19 +660,15 @@ fun AudioPipelineDialog(
                 PipelineRow("경로", outputStatus.routeKind.name)
                 PipelineRow("전송", bitPerfect.driver.takeIf { bitPerfect.active } ?: outputStatus.transportType.label)
 
-                val directStatusText = when {
-                    bitPerfect.active ->
-                        "활성(${bitPerfect.driver}, 믹서 우회)"
-                    outputStatus.directPlaybackActual ->
-                        "활성(믹서 우회)"
-                    outputStatus.directPlaybackRejected ->
-                        "거부됨"
-                    outputStatus.directPlaybackSupported ->
-                        "지원됨 (프레임워크 믹스)"
-                    else ->
-                        "지원 안 됨 (믹스 경로)"
-                }
-                PipelineRow("직접", directStatusText)
+                // [KO] v1.10.1's directStatusText helper (a direct AudioTrack is
+                // only "requested"), with the fork's Korean wording and row label.
+                val directText = directStatusText(
+                    bitPerfectDriver = bitPerfect.driver.takeIf { bitPerfect.active },
+                    directPlaybackActual = outputStatus.directPlaybackActual,
+                    directPlaybackRejected = outputStatus.directPlaybackRejected,
+                    directPlaybackSupported = outputStatus.directPlaybackSupported,
+                )
+                PipelineRow("직접", directText)
                 PipelineRow(
                     if (bitPerfect.active) "출력" else "오디오 트랙",
                     if (bitPerfect.active) "PCM${bitPerfect.outputBits} / ${rateText(bitPerfect.sampleRateHz)}" else audioTrackText,
@@ -611,7 +678,7 @@ fun AudioPipelineDialog(
                     bitPerfect.active ->
                         if (bitPerfect.dacLimited) "우회됨(DAC 최대)" else "우회됨(비트 퍼펙트)"
                     outputStatus.directPlaybackActual ->
-                        "직접 경로 활성, 출력단 포맷은 별도로 확인되지 않음"
+                        "Direct AudioTrack 요청됨, 실제 경로는 별도로 확인되지 않음"
                     outputStatus.systemMixerRateHz != null -> {
                         val hal = outputStatus.halFormat
                         val mixerRate = outputStatus.systemMixerRateHz?.let(::rateText)

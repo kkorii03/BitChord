@@ -56,6 +56,29 @@ import kotlin.coroutines.CoroutineContext
  * Call [d], [w] and [e] exactly where `Log.d`/`w`/`e` would go; they forward
  * to logcat as well, so `adb logcat -s BitChord` is unchanged.
  */
+/**
+ * Copy Log is shared, pasted into issue reports and sent to maintainers.
+ * Signed media URLs and auth headers must not travel with it.
+ */
+internal fun redactSensitive(message: String): String {
+    var out = message
+    for (pattern in REDACTIONS) out = pattern.replace(out, "$1<redacted>")
+    return out
+}
+
+/**
+ * Compiled once: every TrackLog line runs through these, playback included.
+ * `lsig` is googlevideo's second signature; header values run to end of line.
+ */
+private val REDACTIONS = listOf(
+    Regex(
+        """(?i)([?&](?:access_token|token|sig|lsig|signature|api_?key|key|auth|proof|cookie|pot|session|secret|code|password)=)[^&\s]+""",
+    ),
+    Regex("""(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s,]+"""),
+    Regex("""(?i)(x-bitchord-(?:token|proof):\s*)[^\s,]+"""),
+    Regex("""(?i)((?:set-)?cookie:\s*)[^\r\n]+"""),
+)
+
 object TrackLog {
     /**
      * Where each line is echoed as it is logged — logcat on the phone's debug
@@ -154,14 +177,25 @@ object TrackLog {
         } catch (_: Exception) {
             // A diagnostic hook never costs the line being written.
         }
+        // Signed links and credentials never reach logcat, the ring or the
+        // log file (upstream PRIV-03); this is the one path every level takes.
+        val safe = redactSensitive(message)
         // [KO] sync-diag: logcat lines name their song, so an emulator run can say
         // which song every sync step (Deepgram answer, measurement) belonged to.
-        echo?.invoke(level, tag, if (about == null || message.contains(about)) message else "[$about] $message", error)
+        echo?.invoke(level, tag, if (about == null || safe.contains(about)) safe else "[$about] $safe", error)
         // Counted from the same line the export will carry, so the summary at
         // the top of the file and the lines below it always describe one run.
-        FeatureHealthCounters.observe(tag, message)
-        record(level, tag, if (error == null) message else "$message\n${error.stackTraceToString()}", about)
+        FeatureHealthCounters.observe(tag, safe)
+        record(level, tag, if (error == null) safe else withTrace(message, error), about)
     }
+
+    /**
+     * The line recorded for a message with an error: redacted as a whole,
+     * trace included — exception messages are where full signed URLs land
+     * (a data source's HTTP error carries the request URL).
+     */
+    internal fun withTrace(message: String, error: Throwable): String =
+        redactSensitive("$message\n${error.stackTraceToString()}")
 
     // ── Whose line is it ────────────────────────────────────────────────────
 
@@ -279,7 +313,7 @@ object TrackLog {
             throwable.stackTrace.take(CRASH_STACK_LINES).forEach { frame ->
                 append("\n    at ").append(frame)
             }
-        }.take(MAX_LINE_CHARS)
+        }.let(::redactSensitive).take(MAX_LINE_CHARS) // [KO] up1101: a crash's message can carry a signed URL too
         synchronized(lines) {
             lines.addLast(Line(at, 'E', "BitChord", message, null))
             held += message.length

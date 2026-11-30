@@ -38,6 +38,12 @@ import kotlinx.coroutines.launch
  * It owns no state. The queue and everything known about it live in
  * [Downloads]; this drives that queue and reflects it into a notification, and
  * stops itself the moment there is nothing left to do.
+ *
+ * [KO] up1101: upstream moved the stop decision into [DrainSupervisor]. The
+ * fork keeps its own drain control here ([DrainGate], [StartIdLedger],
+ * [ensureDrain], [shutdown], [restartIfBusy]), which already closes the
+ * enqueue-during-shutdown race and has its own tests (DownloadDrainGateTest,
+ * DownloadServiceStartIdTest); DrainSupervisor stays in the tree unused.
  */
 class DownloadService : Service() {
 
@@ -63,6 +69,7 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Downloads.serviceAlive = true
         createChannel()
     }
 
@@ -252,7 +259,14 @@ class DownloadService : Service() {
     override fun onDestroy() {
         scope.cancel()
         drainGate.reset()
-        Downloads.onStopped()
+        // Cleared before onStopped schedules recovery: the worker it starts
+        // must see that nothing in this process is draining any more.
+        Downloads.onServiceGone()
+        // Nothing can drain the queue now. Work that has a durable job stays
+        // queued so the recovery worker (or [restartIfBusy]) can restart this
+        // service. [KO] Work with no journal entry keeps the fork's behaviour:
+        // its claim is dropped and its own run() reports it.
+        Downloads.onStopped(this)
         DownloadServiceStartGate.stopped()
         restartIfBusy()
         super.onDestroy()
@@ -270,13 +284,19 @@ class DownloadService : Service() {
     private fun restartIfBusy() {
         if (!AppForeground.isForeground || !Downloads.busy()) return
         if (!DownloadServiceStartGate.requestStart()) return
+        // [KO] up1101: marked like every other start, so the recovery worker
+        // onStopped just scheduled stands down instead of a second notification.
+        Downloads.noteServiceStartRequested()
         val failure = runCatching {
             ContextCompat.startForegroundService(
                 this,
                 Intent(this, DownloadService::class.java),
             )
         }.exceptionOrNull()
-        if (failure != null) DownloadServiceStartGate.startFailed()
+        if (failure != null) {
+            Downloads.noteServiceStartFailed()
+            DownloadServiceStartGate.startFailed()
+        }
     }
 
     // ---- Notification -------------------------------------------------------

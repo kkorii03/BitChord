@@ -46,6 +46,7 @@ class KoQuickJsFreezeWiringTest {
         val binding = source.substringAfter("asyncFunction(\"fetch\"").substringBefore("asyncFunction(\"setTimeout\"")
         val io = binding.indexOf("withContext(Dispatchers.IO)")
         assertTrue(binding, io >= 0)
-        assertTrue(io < binding.indexOf("fetchUrlSync(url, method, headersJson, body)"))
+        // up1101: upstream added a fetchBase argument after body.
+        assertTrue(io < binding.indexOf("fetchUrlSync(url, method, headersJson, body"))
     }
 }

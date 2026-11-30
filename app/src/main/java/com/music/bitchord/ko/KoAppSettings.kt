@@ -593,8 +593,7 @@ internal object KoAppSettings {
         syncSafetyDownloadRecheck.value = prefs.getBoolean(KEY_SYNC_SAFETY_DOWNLOAD_RECHECK, false)
         syncSafetyHqSync.value = prefs.getBoolean(KEY_SYNC_SAFETY_HQ_SYNC, false)
         syncSafetyPerLine.value = prefs.getBoolean(KEY_SYNC_SAFETY_PER_LINE, true)
-        AppSettings.paxSenixApiKey.value = authStore.secret(AppSettings.KEY_PAXSENIX_API_KEY).orEmpty()
-        com.music.bitchord.data.lyrics.PaxSenix.setApiKey(AppSettings.paxSenixApiKey.value)
+        purgeRemovedSecrets()
         val bundledGemini = bundledUnlessRemoved(bundledGeminiApiKey, KEY_GEMINI_API_KEY_REMOVED)
         geminiApiKey.value = authStore.secret(KEY_GEMINI_API_KEY) ?: bundledGemini
         geminiTranslation.value = prefs.getBoolean(KEY_GEMINI_TRANSLATION, bundledGemini.isNotBlank())
@@ -604,6 +603,19 @@ internal object KoAppSettings {
         keepDownloadTranslation.value = prefs.getBoolean(KEY_KEEP_DOWNLOAD_TRANSLATION, true)
         autoDownloadLiked.value = prefs.getBoolean(KEY_AUTO_DOWNLOAD_LIKED, true)
         lockScreenLyrics.value = prefs.getBoolean(KEY_LOCK_SCREEN_LYRICS, false)
+    }
+
+    /**
+     * PaxSenix was removed (upstream 1.10.1). Its key served nothing else, so a
+     * copy an older build left in the encrypted store is deleted rather than
+     * kept as an orphan credential.
+     */
+    fun purgeRemovedSecrets() {
+        if (!AppSettings.authReady()) return
+        val authStore = AppSettings.authStore
+        if (authStore.secret(AppSettings.KEY_PAXSENIX_API_KEY) != null) {
+            authStore.setSecret(AppSettings.KEY_PAXSENIX_API_KEY, null)
+        }
     }
 
     fun setGeminiTranslation(value: Boolean) {

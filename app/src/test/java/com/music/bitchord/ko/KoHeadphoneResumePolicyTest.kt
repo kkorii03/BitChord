@@ -90,8 +90,11 @@ class KoHeadphoneResumePolicyTest {
         assertTrue(helper.contains("KoHeadphoneResumePolicy.pausesOnRouteLoss(active.playWhenReady, was, now)"))
         assertTrue(helper.contains("active.playWhenReady = false"))
         // The rebuild still carries the old player's play state: the pause above is what it copies.
-        val rebuild = service.substringAfter("private fun rebuildPlayersForOutput(").substringBefore("oldActive.release()")
+        // up1101: upstream moved the release + hand-over into retireThenStart.
+        val rebuild = service.substringAfter("private fun rebuildPlayersForOutput(").substringBefore("\n    }\n")
         assertTrue(rebuild.contains("val playWhenReady = oldActive.playWhenReady"))
-        assertTrue(rebuild.contains("newActive.playWhenReady = playWhenReady"))
+        assertTrue(rebuild.contains("retireThenStart(oldActive, oldSpare, newActive, playWhenReady)"))
+        val handover = service.substringAfter("internal fun retireThenStart(").substringBefore("\n}\n")
+        assertTrue(handover.contains("newActive.playWhenReady = playWhenReady"))
     }
 }

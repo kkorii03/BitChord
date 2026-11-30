@@ -33,7 +33,7 @@ class LyricsSourceOrderTest {
         assertTrue(order.indexOf(LyricsSource.SODA) < order.indexOf(LyricsSource.VIBE))
         assertTrue(order.indexOf(LyricsSource.VIBE) < order.indexOf(LyricsSource.BUGS))
         assertTrue(order.indexOf(LyricsSource.BUGS) < order.indexOf(LyricsSource.LRCLIB))
-        assertTrue(order.indexOf(LyricsSource.MUSIXMATCH) < order.indexOf(LyricsSource.GENIUS))
+        assertTrue(order.indexOf(LyricsSource.LRCLIB) < order.indexOf(LyricsSource.GENIUS))
         assertEquals(LyricsSource.GENIUS, order.last())
     }
 

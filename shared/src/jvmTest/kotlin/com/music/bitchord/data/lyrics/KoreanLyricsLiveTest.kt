@@ -51,7 +51,7 @@ class LyricsLookupTimingLiveTest {
     fun perSourceTimesForAKoreanLineOnlySong() {
         if (!live) return
         val start = System.nanoTime()
-        val sources = LyricsSource.offered.toSet() - LyricsSource.PAXSENIX_SPOTIFY - LyricsSource.PAXSENIX_MUSIXMATCH
+        val sources = LyricsSource.offered.toSet()
         val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
         runBlocking {
             LyricsRepository.lyrics(
@@ -69,7 +69,7 @@ class LyricsLookupTimingLiveTest {
     @Test
     fun wholeLookupsAndTheMemo() {
         if (!live) return
-        val sources = LyricsSource.offered.toSet() - LyricsSource.PAXSENIX_SPOTIFY - LyricsSource.PAXSENIX_MUSIXMATCH
+        val sources = LyricsSource.offered.toSet()
         val songs = listOf(
             Triple("회전목마", "에피톤 프로젝트", 313_000L),
             Triple("밤편지", "아이유", 253_000L),

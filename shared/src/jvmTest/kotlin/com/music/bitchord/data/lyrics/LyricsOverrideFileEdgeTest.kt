@@ -109,6 +109,39 @@ class LyricsOverrideFileEdgeTest {
     }
 
     @Test
+    fun aSheetSavedFromARemovedSourceStillLoadsAndKeepsItsNeighbours() {
+        // [KO] up1101: Musixmatch and PaxSenix were removed; sheets an older build saved from them
+        // still load (lines kept, source mapped to a kept record-timed source so a video row keeps
+        // its measured timing), and the other songs in the file are untouched.
+        val file = tempFile()
+        assertTrue(LyricsOverrideFile.write(file, "kept", listOf(LyricLine(1_000L, "kept")), LyricsSource.KUGOU))
+        repeat(4) { index ->
+            assertTrue(LyricsOverrideFile.write(file, "old$index", listOf(LyricLine(2_000L, "old")), LyricsSource.LRCLIB))
+        }
+        var text = file.readText()
+        listOf("PAXSENIX", "PAXSENIX_SPOTIFY", "PAXSENIX_MUSIXMATCH", "MUSIXMATCH").forEach { removed ->
+            text = text.replaceFirst("\"LRCLIB\"", "\"$removed\"")
+        }
+        assertFalse("\"LRCLIB\"" in text)
+        file.writeText(text)
+        val sources = (0 until 4).map { index ->
+            val stored = LyricsOverrideFile.read(file, "old$index")
+            assertEquals("old", stored?.lines?.single()?.text, "old$index")
+            stored?.source
+        }
+        assertEquals(
+            listOf(LyricsSource.BETTER_LYRICS, LyricsSource.LRCLIB, LyricsSource.LRCLIB, LyricsSource.LRCLIB),
+            sources.sortedBy { it?.ordinal ?: -1 },
+        )
+        // An embedded tag naming a removed source maps the same way.
+        assertEquals(LyricsSource.BETTER_LYRICS, LyricsSource.fromSaved("PAXSENIX"))
+        assertEquals(LyricsSource.LRCLIB, LyricsSource.fromSaved("MUSIXMATCH"))
+        assertNull(LyricsSource.fromSaved("NOT_A_SOURCE"))
+        assertEquals(LyricsSource.KUGOU, LyricsOverrideFile.read(file, "kept")?.source)
+        assertEquals("kept", LyricsOverrideFile.read(file, "kept")?.lines?.single()?.text)
+    }
+
+    @Test
     fun anUnknownKindReadsBackAsARecheck() {
         val file = tempFile()
         assertTrue(
@@ -133,7 +166,7 @@ class LyricsOverrideFileEdgeTest {
                 file,
                 "id",
                 listOf(LyricLine(5_000L, "new")),
-                LyricsSource.MUSIXMATCH,
+                LyricsSource.KUGOU,
                 savedAt = 2L,
                 kind = LyricsOverrideFile.Kind.USER,
             ),
@@ -141,7 +174,7 @@ class LyricsOverrideFileEdgeTest {
         val stored = requireNotNull(LyricsOverrideFile.read(file, "id"))
         assertEquals("new", stored.lines.single().text)
         assertEquals(5_000L, stored.lines.single().timeMs)
-        assertEquals(LyricsSource.MUSIXMATCH, stored.source)
+        assertEquals(LyricsSource.KUGOU, stored.source)
         assertEquals(2L, stored.savedAt)
         assertEquals(LyricsOverrideFile.Kind.USER, stored.kind)
     }

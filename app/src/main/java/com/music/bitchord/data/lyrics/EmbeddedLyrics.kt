@@ -90,9 +90,7 @@ object EmbeddedLyrics {
             // and a streamed one draw their backing vocals the same way.
             val lines = linesOf(raw)?.withBackgroundVocals() ?: return@withContext null
             val header = SOURCE_TAG.find(raw)
-            val source = header?.groupValues?.get(1)?.let { name ->
-                LyricsSource.entries.firstOrNull { it.name == name }
-            }
+            val source = header?.groupValues?.get(1)?.let(LyricsSource::fromSaved)
             val videoId = FileLyricsOrigin.knownVideoId(
                 header?.groupValues?.getOrNull(2)?.removePrefix("@"),
             )

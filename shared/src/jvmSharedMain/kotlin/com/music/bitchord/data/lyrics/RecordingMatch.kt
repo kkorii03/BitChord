@@ -89,7 +89,8 @@ internal object RecordingMatch {
     }
 
     /**
-     * The floor for the sources that still pick by score ([PaxSenix], [Musixmatch]):
+     * The floor for the rows still picked by score (PaxSenix and Musixmatch, removed
+     * in 1.10.1; now [BiniLyrics]' rows spelled in another script):
      * a row must name the asked song — one title runs inside the other, case aside.
      * Their scores were reachable on length or artist alone, so the nearest row of
      * an unrelated search answer won with its word-timed sheet (review L15, L18).

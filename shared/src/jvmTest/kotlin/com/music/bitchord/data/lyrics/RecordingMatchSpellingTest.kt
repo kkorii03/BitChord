@@ -1,12 +1,11 @@
 package com.music.bitchord.data.lyrics
 
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * RG2-2: the Musixmatch / PaxSenix name floor must not drop the right row over how the
+ * RG2-2: the [RecordingMatch.namesTheSong] name floor must not drop the right row over how the
  * same name is written (curly apostrophe, accents, "&", Hangul spacing).
  */
 class RecordingMatchSpellingTest {
@@ -37,9 +36,15 @@ class RecordingMatchSpellingTest {
         assertFalse(RecordingMatch.namesTheSong("보미", "봄"))
     }
 
+    // [KO] up1101: Musixmatch and PaxSenix were removed (upstream 1.10.1); the name floor stays
+    // for BiniLyrics' other-script rows. These rules moved here from the deleted MusixmatchPickTest.
     @Test
-    fun musixmatchTakesTheCurlyApostropheRow() {
-        val rows = listOf(Triple("Don’t Start Now", "Dua Lipa", 183))
-        assertEquals(0, Musixmatch.pickIndex(rows, "Don't Start Now", "Dua Lipa", 183))
+    fun namesTheSongRules() {
+        assertTrue(RecordingMatch.namesTheSong("wanted", "Wanted"))
+        assertTrue(RecordingMatch.namesTheSong("Wanted", "Wanted (feat. X)"))
+        assertFalse(RecordingMatch.namesTheSong("Other Song", "Wanted"))
+        assertFalse(RecordingMatch.namesTheSong("", "좋은 날"))
+        assertTrue(RecordingMatch.namesTheSong("Good Day", "좋은 날"))
+        assertTrue(RecordingMatch.namesTheSong("Anything", ""))
     }
 }

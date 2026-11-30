@@ -94,8 +94,17 @@ object WebDavUploads {
         val password = com.music.bitchord.data.settings.AppSettings.webdavPassword.value
         val root = WebDavConfig.normalizeUrl(url)
         require(WebDavConfig.isConfigured(root)) { "WebDAV가 설정되지 않았습니다" }
+        val refusal = WebDavConfig.cleartextRefusal(root, cleartextAllowed = com.music.bitchord.data.sources.cleartextPermitted(root))
 
         val queue = songs.filter { isUploadable(it) }
+        // [KO] Upstream threw here, but the caller (MainActivity.uploadToWebDav)
+        // launches this with no handler, so an http:// server on a build that
+        // blocks cleartext would crash the app. Fail the batch instead, with
+        // the reason on every row, as a per-file failure already does.
+        if (refusal != null) {
+            setAll(queue.map { it.videoId }, TrackState.Failed(refusal))
+            return@withContext Summary(0, 0, queue.size)
+        }
         var uploaded = 0
         var skipped = 0
         var failed = 0

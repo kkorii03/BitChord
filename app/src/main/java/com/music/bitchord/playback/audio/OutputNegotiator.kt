@@ -35,6 +35,7 @@ enum class FallbackReason(val label: String) {
     ROUTE_LIMITATION("경로 제한 (기기 프로필)"),
     OS_LIMITATION("OS 제한 (시스템 오디오 정책)"),
     DECODER_LIMITATION("디코더 제한"),
+    USER_PREFERENCE("사용자가 선택한 출력 비트 깊이"),
 }
 
 data class SourceDescriptor(
@@ -280,12 +281,15 @@ object OutputNegotiator {
         // Priority 3C: Direct PCM16
         if (directSupport.supportsPcm16) {
             val fallbackReason = when {
+                requestedMode == OutputPcmMode.PCM_16 && isSourceHighRes -> FallbackReason.USER_PREFERENCE
                 requestedMode == OutputPcmMode.PCM_16 -> FallbackReason.NONE
                 requestedMode == OutputPcmMode.FLOAT_32 -> FallbackReason.ROUTE_LIMITATION
                 isSourceHighRes -> FallbackReason.ROUTE_LIMITATION
                 else -> FallbackReason.NONE
             }
             val fallbackDetail = when {
+                requestedMode == OutputPcmMode.PCM_16 && isSourceHighRes ->
+                    "${source.bitDepth?.let { "$it-bit" } ?: "고해상도"} 음원을 출력 설정에 따라 Direct 16-bit로 낮춤"
                 requestedMode == OutputPcmMode.FLOAT_32 ->
                     "경로가 Direct Float32/24비트 PCM을 지원하지 않음 (Direct 16비트 PCM 사용)"
                 isSourceHighRes ->
@@ -357,6 +361,14 @@ object OutputNegotiator {
 
         // 4. 16-bit PCM Fallback
         val (reason, detail) = when {
+            // The request itself caused the loss, not the route: say so rather
+            // than blaming the device with FallbackReason.NONE.
+            isSourceHighRes && requestedMode == OutputPcmMode.PCM_16 -> {
+                Pair(
+                    FallbackReason.USER_PREFERENCE,
+                    "${source.bitDepth?.let { "$it-bit" } ?: "고해상도"} 음원을 출력 설정에 따라 16-bit로 낮춤",
+                )
+            }
             routeKind == AudioRouting.Kind.USB ->
                 Pair(FallbackReason.ROUTE_LIMITATION, "USB device advertises 16-bit PCM only")
             routeKind == AudioRouting.Kind.BLUETOOTH -> {

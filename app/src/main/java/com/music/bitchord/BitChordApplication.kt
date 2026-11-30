@@ -40,6 +40,7 @@ import com.music.bitchord.data.innertube.Innertube
 import com.music.bitchord.data.innertube.AndroidStreamHooks
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.scrobbling.LastFM
+import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.SourceRegistry
@@ -285,6 +286,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // read once here so analysis started before the service is up (or in a
         // process reused with the screen already off) is not misinformed.
         com.music.bitchord.playback.PowerState.initialize(this)
+        // The durable scrobble queue: it has to be open before the first listen
+        // can be accepted, and delivery starts from the flush below.
+        ScrobbleRetry.install(this)
         // After AppSettings: fetches Automix's models as soon as Automix is on,
         // rather than waiting for the first song it would mix.
         com.music.bitchord.playback.smart.AutomixModels.install(this)
@@ -313,6 +317,10 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         OriginalVersion.init(this)
         // What's already saved to Downloads, so the song menu can say so
         // without a media-store query per row.
+        // [KO] up1101: upstream ARC-02 moved this onto a "startup-records"
+        // thread joined before PlaylistSync. Not taken: the fork's init is
+        // already cheap (KoDownloadRecords parses the record on StartupWork and
+        // every one-off reader calls Downloads.ensureOpen()).
         Downloads.init(this)
         // Nothing may start a foreground download service from a process that
         // was woken in the background. The queue and the high-quality pass are
@@ -472,6 +480,19 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         initLastfm()
         // The public "apps open right now" count; see Presence.
         com.music.bitchord.data.presence.AndroidPresence.install(this)
+        // [KO] up1101: upstream DAT-09 also launched
+        // Downloads.reclaimOrphanedPackages / reclaimOrphanedArtwork here. Not
+        // taken at this spot: the fork's record is parsed lazily on
+        // StartupWork, so on IO here it can still be empty (or undecodable),
+        // and a reclaim against an empty reference set deletes live downloads.
+        // The fork's own sweep (KoDownloadRecords: DownloadStore.cleanupAbandoned
+        // after open(), skipped when the record could not be read) covers
+        // offline-hls packages; the artwork half runs there too, after open()
+        // and only when every record decoded (Downloads.reclaimOrphanedArtworkNow).
+        // Listens queued before the app was killed go out now rather than
+        // waiting for the next play to trigger a flush. Off the main thread:
+        // a service that is slow to answer must not delay the first frame.
+        ScrobbleRetry.flushAsync()
         StartupTrace.applicationCreated()
     }
 

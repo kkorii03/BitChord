@@ -29,15 +29,15 @@ import java.util.concurrent.ConcurrentHashMap
  *  - [AmllTtml] — the AMLL TTML DB, human word-timed TTML keyed by Apple id.
  *  - [LrcRed] — Apple Music TTML filed by ISRC, and the catalogue
  *    [BiniLyrics] itself answers from.
- *  - [BetterLyrics], [PaxSenix] and [BiniLyrics] — Apple Music TTML,
- *    per-syllable, from three independent hosts so one having a bad day
+ *  - [BetterLyrics] and [BiniLyrics] — Apple Music TTML,
+ *    per-syllable, from independent hosts so one having a bad day
  *    doesn't cost the timing.
  *  - [LyricsPlus] — the YouLy+ backend; finest timing of the lot, flakiest hosting.
  *  - [SyncLrc] — one aggregator's word-timed karaoke answer, rate-limited to 30/min.
  *  - [SimpMusicLyrics] — keyed on the video id, so it can't fetch the wrong edit.
  *  - [Unison] — contributed rather than licensed; thin, and occasionally the
  *    only place a track exists.
- *  - [LrcLib], [Musixmatch], [KuGou] — line-synced only, but between them
+ *  - [LrcLib], [KuGou] — line-synced only, but between them
  *    almost always up, and [KuGou] carries a lot that the others don't.
  *
  * Every enabled source is asked *at the same time*, but their answers are
@@ -1158,13 +1158,12 @@ object LyricsRepository {
     /**
      * The most a source may take, all its requests together. One request is
      * already capped at six seconds; a source that chains several (search,
-     * then details, then the file) is held to this as a whole. PaxSenix's
-     * keyed routes wait on an upstream catalogue and get longer.
+     * then details, then the file) is held to this as a whole. (PaxSenix's
+     * keyed routes had 18 s; they were removed in 1.10.1, so every source
+     * now has the same budget.)
      */
-    private fun budgetMs(source: LyricsSource): Long = when (source) {
-        LyricsSource.PAXSENIX_SPOTIFY, LyricsSource.PAXSENIX_MUSIXMATCH -> 18_000L
-        else -> 9_000L
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private fun budgetMs(source: LyricsSource): Long = 9_000L
 
     /**
      * How long the whole lookup may take, retries and catalogue searches
@@ -1513,10 +1512,6 @@ object LyricsRepository {
             LyricsSource.YOUTUBE_TRANSCRIPT -> YouTubeTranscriptLyrics.lyrics(videoId)
             LyricsSource.YOUTUBE_MUSIC -> YouTubeMusicLyrics.lyrics(videoId)
             LyricsSource.LRCLIB -> LrcLib.lyrics(title, artist, durationMs)
-            LyricsSource.MUSIXMATCH -> Musixmatch.lyrics(title, artist, durationMs)
-            LyricsSource.PAXSENIX -> PaxSenix.lyrics(title, artist, durationMs, album)
-            LyricsSource.PAXSENIX_SPOTIFY -> PaxSenix.spotifyLyrics(title, artist, durationMs)
-            LyricsSource.PAXSENIX_MUSIXMATCH -> PaxSenix.musixmatchLyrics(title, artist, durationMs)
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
             LyricsSource.SODA -> SodaMusic.lyrics(title, artist, durationMs, get)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)

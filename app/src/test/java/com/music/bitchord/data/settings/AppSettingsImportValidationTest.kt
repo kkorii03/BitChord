@@ -214,7 +214,6 @@ class AppSettingsImportValidationTest {
 
         AppSettings.setGeminiApiKey("gemini-value")
         AppSettings.setDeepgramApiKey("deepgram-value")
-        AppSettings.setPaxSenixApiKey("pax-value")
         AppSettings.setListenBrainzToken("listenbrainz-value")
         AppSettings.setSpotifySpdcToken("spotify-value")
         AppSettings.setLastfmSessionKey("lastfm-value")
@@ -222,10 +221,40 @@ class AppSettingsImportValidationTest {
         assertFalse(preferences.values.keys.any { it in secrets })
         assertEquals("gemini-value", authPreferences.values["gemini_api_key"])
         assertEquals("deepgram-value", authPreferences.values["deepgram_api_key"])
-        assertEquals("pax-value", authPreferences.values["paxsenix_api_key"])
         assertEquals("listenbrainz-value", authPreferences.values["listenbrainz_token"])
         assertEquals("spotify-value", authPreferences.values["spotify_spdc_token"])
         assertEquals("lastfm-value", authPreferences.values["lastfm_session_key"])
+    }
+
+    @Test
+    fun `a removed source's key left by an older build leaves both stores`() {
+        // PaxSenix is gone (upstream 1.10.1): a plaintext copy is lifted out of
+        // the settings file like any credential, and the encrypted copy is
+        // then deleted on read instead of staying behind as an orphan.
+        preferences.values["paxsenix_api_key"] = "legacy-pax"
+
+        AppSettings.migrateSecretsToAuthStore()
+        assertFalse(preferences.values.containsKey("paxsenix_api_key"))
+        assertEquals("legacy-pax", authPreferences.values["paxsenix_api_key"])
+
+        com.music.bitchord.ko.KoAppSettings.purgeRemovedSecrets()
+        assertFalse(authPreferences.values.containsKey("paxsenix_api_key"))
+    }
+
+    @Test
+    fun `a saved source list naming only removed sources still asks every offered source`() {
+        // up1101: an older build could save only Musixmatch / PaxSenix as the
+        // enabled lyric sources; those names now fall out, and an empty set
+        // would leave no source asked at all.
+        val read = AppSettings::class.java.getDeclaredMethod("readLyricsSources").apply { isAccessible = true }
+        preferences.values["lyrics_sources"] = "MUSIXMATCH,PAXSENIX_SPOTIFY"
+        assertEquals(com.music.bitchord.data.lyrics.LyricsSource.offered.toSet(), read.invoke(AppSettings))
+
+        // A list the listener emptied on purpose stays empty.
+        preferences.values["lyrics_sources"] = ""
+        preferences.values["lyrics_sources_seen"] =
+            com.music.bitchord.data.lyrics.LyricsSource.offered.joinToString(",") { it.name }
+        assertEquals(emptySet<Any>(), read.invoke(AppSettings))
     }
 
     @Test

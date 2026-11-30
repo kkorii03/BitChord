@@ -1,7 +1,9 @@
 package com.music.bitchord.data.sources.addon
 
+import com.music.bitchord.BuildConfig
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.sources.readBounded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -45,6 +47,22 @@ sealed interface DetectedFormat {
     /** Recognised, and not something this app can play. [reason] is shown to the user. */
     data class Unsupported(val reason: String) : DetectedFormat
 }
+
+/**
+ * When this build blocks cleartext (see cleartextPermitted), accepting an `http://`
+ * addon would only fail later as a generic "nothing answered". Say what is
+ * actually wrong instead.
+ */
+internal fun cleartextAddonRefusal(url: String, cleartextAllowed: Boolean): String? {
+    val parsed = url.toHttpUrlOrNull() ?: return null
+    if (!cleartextAllowed && parsed.scheme == "http") {
+        // [KO] shown on the sources screen, so in Korean like the other refusals here.
+        return "애드온 주소는 HTTPS여야 합니다. 이 빌드의 네트워크 정책이 일반 HTTP를 막습니다"
+    }
+    return null
+}
+
+private const val MAX_INDEX_BYTES = 4L * 1024 * 1024
 
 object SourceFormats {
 
@@ -95,6 +113,9 @@ object SourceFormats {
             return@withContext Result.success(
                 DetectedFormat.Unsupported("BitChord가 열 수 있는 웹 주소가 아닙니다"),
             )
+        }
+        cleartextAddonRefusal(url, cleartextAllowed = com.music.bitchord.data.sources.cleartextPermitted(url))?.let { refusal ->
+            return@withContext Result.success(DetectedFormat.Unsupported(refusal))
         }
 
         // A repository page is never an addon, and probing it only spends the
@@ -273,12 +294,14 @@ object SourceFormats {
             .header("Accept", "application/json")
             .header("User-Agent", "BitChord/v${com.music.bitchord.BuildConfig.VERSION_NAME}")
             .build()
-        Http.client.newCall(request).execute().use { response ->
+        Http.transportClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 if (response.code >= 500) throw AddonUnavailable("HTTP ${response.code}")
                 throw AddonException("HTTP ${response.code}")
             }
-            response.body?.string()?.takeIf { it.isNotBlank() }
+            val body = response.body ?: throw AddonException("Empty response")
+            val bytes = body.byteStream().use { readBounded(it, MAX_INDEX_BYTES) }
+            bytes.toString(Charsets.UTF_8).takeIf { it.isNotBlank() }
                 ?: throw AddonException("Empty response")
         }
     }.onFailure {

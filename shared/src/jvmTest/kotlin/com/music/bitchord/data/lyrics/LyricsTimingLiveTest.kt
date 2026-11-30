@@ -89,7 +89,7 @@ class LyricsTimingLiveTest {
         val q = CoverTitles.lyricsQuery(song)
         val head = "q='${q.title}'/'${q.artist}' known=${q.artistKnown} alt=${q.alternatives.size}"
         val durationMs = song.durationMillis()
-        val sources = LyricsSource.offered.toSet() - LyricsSource.PAXSENIX_SPOTIFY - LyricsSource.PAXSENIX_MUSIXMATCH
+        val sources = LyricsSource.offered.toSet()
         val found = LyricsRepository.lyrics(
             videoId = song.videoId,
             title = q.title,

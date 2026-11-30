@@ -42,6 +42,20 @@ object WebDavConfig {
         }
     }
 
+    /**
+     * When this build's network policy blocks cleartext, reject `http://`
+     * explicitly with an actionable message instead of letting every request
+     * fail as an unexplained connection error. See [cleartextPermitted] for
+     * where `cleartextAllowed` comes from.
+     */
+    fun cleartextRefusal(url: String, cleartextAllowed: Boolean): String? {
+        val normalized = normalizeUrl(url)
+        if (!cleartextAllowed && normalized.startsWith("http://", ignoreCase = true)) {
+            return "WebDAV는 HTTPS 주소가 필요합니다. 이 빌드의 네트워크 정책이 일반 HTTP를 막습니다"
+        }
+        return null
+    }
+
     fun isConfigured(url: String): Boolean {
         val normalized = normalizeUrl(url)
         if (!normalized.startsWith("http://", ignoreCase = true) &&

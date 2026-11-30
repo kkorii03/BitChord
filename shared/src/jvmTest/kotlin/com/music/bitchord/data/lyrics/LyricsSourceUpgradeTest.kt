@@ -5,7 +5,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LyricsSourceUpgradeTest {
-    private fun named(vararg names: String) = names.map { name -> LyricsSource.entries.first { it.name == name } }
+    // Read the way AppSettings.readLyricsSourceOrder reads a saved order: names this build no
+    // longer has (PaxSenix, Musixmatch — removed in 1.10.1) fall out instead of throwing.
+    private fun named(vararg names: String) = names.mapNotNull { name -> LyricsSource.entries.firstOrNull { it.name == name } }
+
+    private val removed = listOf("PAXSENIX", "PAXSENIX_SPOTIFY", "PAXSENIX_MUSIXMATCH", "MUSIXMATCH")
 
     private val oldDefault = named(
         "AMLL_TTML", "LRC_RED", "BINI_LYRICS", "BETTER_LYRICS", "BETTER_LYRICS_PORTATO", "PAXSENIX",
@@ -19,7 +23,7 @@ class LyricsSourceUpgradeTest {
         val kugou = order.indexOf(LyricsSource.KUGOU)
         val lineTimed = listOf(
             LyricsSource.VIBE, LyricsSource.BUGS, LyricsSource.YOUTUBE_TRANSCRIPT, LyricsSource.YOUTUBE_MUSIC,
-            LyricsSource.LRCLIB, LyricsSource.MUSIXMATCH, LyricsSource.GENIUS,
+            LyricsSource.LRCLIB, LyricsSource.GENIUS,
         )
         assertTrue(lineTimed.all { order.indexOf(it) > kugou }, "order $order")
     }
@@ -42,5 +46,28 @@ class LyricsSourceUpgradeTest {
         assertEquals(LyricsSource.LRCLIB, upgraded.first())
         assertTrue(LyricsSource.QQ_MUSIC in upgraded && LyricsSource.SYNCLRC in upgraded)
         assertTrue(upgraded.indexOf(LyricsSource.KUGOU) > upgraded.indexOf(LyricsSource.YOUTUBE_MUSIC))
+    }
+
+    @Test
+    fun `the removed PaxSenix and Musixmatch names are no longer sources`() {
+        removed.forEach { name -> assertTrue(LyricsSource.entries.none { it.name == name }, name) }
+        assertTrue(named(*removed.toTypedArray()).isEmpty())
+    }
+
+    @Test
+    fun `a saved order naming removed sources keeps the listener's order of the rest`() {
+        // Genius first, LRCLIB second, the removed ones scattered between: what an older build saved.
+        val saved = named("GENIUS", "PAXSENIX", "LRCLIB", "MUSIXMATCH", "PAXSENIX_SPOTIFY", "KUGOU", "PAXSENIX_MUSIXMATCH")
+        assertEquals(listOf(LyricsSource.GENIUS, LyricsSource.LRCLIB, LyricsSource.KUGOU), saved)
+        val upgraded = LyricsSource.upgraded(saved)
+        assertEquals(LyricsSource.offered.toSet(), upgraded.toSet())
+        assertEquals(LyricsSource.offered.size, upgraded.size)
+        assertTrue(upgraded.indexOf(LyricsSource.GENIUS) < upgraded.indexOf(LyricsSource.LRCLIB))
+        assertTrue(upgraded.indexOf(LyricsSource.LRCLIB) < upgraded.indexOf(LyricsSource.KUGOU))
+    }
+
+    @Test
+    fun `a saved order of only removed sources becomes today's default`() {
+        assertEquals(LyricsSource.offered, LyricsSource.upgraded(named(*removed.toTypedArray())))
     }
 }

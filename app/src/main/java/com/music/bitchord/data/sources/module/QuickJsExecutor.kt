@@ -2,16 +2,19 @@ package com.music.bitchord.data.sources.module
 
 import android.util.Log
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.sources.readBounded
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.AsyncFunctionBinding
 import com.dokar.quickjs.binding.FunctionBinding
 import com.dokar.quickjs.binding.define
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -119,23 +122,77 @@ internal object QuickJsExecutor {
         var started = 0
         /** Engines actually made, for closing them on unload. Guarded by [lock]. */
         val made = mutableListOf<QuickJs>()
+
+        /**
+         * Callers inside one of [made] right now.
+         *
+         * Read by eviction before anything is closed. An interpreter in the
+         * middle of a call is running somebody's track: closing it under them
+         * is a native crash at best and another track's answer at worst, so a
+         * busy module is never a candidate.
+         */
+        val inUse = java.util.concurrent.atomic.AtomicInteger()
     }
 
     /** Whether [moduleId] still has a live pool, i.e. hasn't been evicted. */
     fun isLoaded(moduleId: String): Boolean =
         synchronized(engineLock) { pools.containsKey(moduleId) }
 
+    /**
+     * The module fetch client. Redirects are *not* followed here: OkHttp's
+     * default would chase a public URL's 302 to `http://192.168.1.1/` (and
+     * downgrade to plain HTTP on the way) before [fetchUrlSync]'s policy check
+     * ever saw it. That loop follows them by hand instead.
+     */
     // Derived from the shared stack so the listener's proxy, connection pool
     // and DNS behaviour apply to module fetches too. A fresh Builder() would
-    // silently bypass all of them.
+    // silently bypass all of them. [KO] up1101: the transport one, so a module
+    // never carries the WebDAV credential.
     private val syncHttpClient by lazy {
-        com.music.bitchord.data.Http.client.newBuilder()
+        com.music.bitchord.data.Http.transportClient.newBuilder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
+    // [KO] up1101: the sandbox resolver asks the shared stack's own resolver
+    // (IPv4 first) rather than Dns.SYSTEM, so module fetches keep the fork's
+    // address order while every answer is still checked.
+
+    /** Remote modules: every resolved address is checked; private ones are refused. */
+    private val remoteModuleClient by lazy {
+        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = false, system = syncHttpClient.dns)).build()
+    }
+
+    /** Modules served from a private literal or localhost keep LAN access; link-local is still refused. */
+    private val localModuleClient by lazy {
+        syncHttpClient.newBuilder().dns(SandboxDns(allowPrivate = true, system = syncHttpClient.dns)).build()
+    }
+
+    private fun clientFor(fetchBase: String): OkHttpClient =
+        if (ModuleSandboxPolicy.baseAllowsPrivate(fetchBase)) localModuleClient else remoteModuleClient
+
     private val engineLock = Any()
+
+    /**
+     * Which modules may be closed to make room, oldest used first.
+     *
+     * A busy module is skipped rather than waited for: the caller asking for
+     * room is itself a search, and blocking it until another module's request
+     * comes back would turn parallel lookups into a queue — the exact latency
+     * the pool exists to remove. [excess] is how many slots are wanted; fewer
+     * are returned when fewer are idle, including none.
+     */
+    internal fun evictionVictims(
+        lruOrder: List<String>,
+        inUse: (String) -> Int,
+        excess: Int,
+    ): List<String> {
+        if (excess <= 0) return emptyList()
+        return lruOrder.filter { inUse(it) == 0 }.take(excess)
+    }
 
     /** LRU map: access-ordered so the oldest-used entry is first. */
     private val pools = LinkedHashMap<String, Pool>(16, 0.75f, true)
@@ -149,10 +206,20 @@ internal object QuickJsExecutor {
                 return Result.success(Unit)
             }
             buildList {
-                while (pools.size >= MAX_MODULES) {
-                    val lruId = pools.keys.firstOrNull() ?: break
-                    TrackLog.d(TAG, "  Evicting LRU module engine: $lruId")
-                    pools.remove(lruId)?.let { addAll(it.made) }
+                // Only a pool nobody is inside may be closed. When every one
+                // is busy the cap is briefly exceeded instead of violated: the
+                // work in flight is what bounds it, and it drains. Evicting
+                // blindly is what closed an interpreter mid-call.
+                if (pools.size >= MAX_MODULES) {
+                    val victims = evictionVictims(
+                        lruOrder = pools.keys.toList(),
+                        inUse = { id -> pools[id]?.inUse?.get() ?: 0 },
+                        excess = pools.size - MAX_MODULES + 1,
+                    )
+                    victims.forEach { id ->
+                        TrackLog.d(TAG, "  Evicting LRU module engine: $id")
+                        pools.remove(id)?.let { addAll(it.made) }
+                    }
                 }
             }
         }
@@ -180,6 +247,11 @@ internal object QuickJsExecutor {
     private suspend fun newEngine(jsCode: String, fetchBase: String): QuickJs = building.withLock {
         val qjs = QuickJs.create(Dispatchers.Default)
         qjs.maxStackSize = STACK_BYTES
+        // A module is untrusted code. Bound both the heap it can allocate and
+        // the wall clock a single evaluation may consume; a coroutine timeout
+        // alone cannot stop native JavaScript that ignores cancellation.
+        qjs.memoryLimit = ModuleSandboxPolicy.MEMORY_LIMIT_BYTES
+        qjs.evaluationTimeoutMillis = ModuleSandboxPolicy.EVALUATION_TIMEOUT_MS
         try {
             bindConsole(qjs)
             bindAsyncFetch(qjs, fetchBase)
@@ -266,9 +338,19 @@ internal object QuickJsExecutor {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 return@withContext Result.failure(e)
             }
+            // Marked busy for as long as the engine is out, so eviction can
+            // see that this module is not a candidate for closing.
+            pool.inUse.incrementAndGet()
+            val cancellation = kotlinx.coroutines.currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+                if (cause is kotlinx.coroutines.CancellationException) {
+                    runCatching { qjs.interruptEvaluation() }
+                }
+            }
             try {
                 callOn(qjs, moduleId, functionName, args)
             } finally {
+                cancellation?.dispose()
+                pool.inUse.decrementAndGet()
                 // Back into circulation on every path, including a throw: an
                 // engine that is never returned is a slot the pool can never
                 // hand out again, and three of those would deadlock the module.
@@ -317,8 +399,12 @@ internal object QuickJsExecutor {
                 val rawResult = qjs.evalHere<String>("__spine_resolved_json")
                 TrackLog.d(TAG, "  callExport result (${rawResult.length} chars): ${rawResult.take(500)}")
                 rawResult
-            }.onFailure {
-                TrackLog.e(TAG, "  ✗ callExport FAILED for $moduleId.$functionName: ${it.message}", it)
+            }.onFailure { failure ->
+                // runCatching also catches cancellation. Re-throw it so the
+                // caller's deadline/coroutine cancellation actually stops the
+                // evaluation instead of being reported as a module error.
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                TrackLog.e(TAG, "  ✗ callExport FAILED for $moduleId.$functionName: ${failure.message}", failure)
             }
         }
 
@@ -418,7 +504,7 @@ internal object QuickJsExecutor {
                     // [KO] freeze1127: OkHttp blocks for up to 20 + 20 s; on the
                     // job dispatcher (Default) that is a CPU thread gone per fetch.
                     val (statusCode, responseBody) = withContext(Dispatchers.IO) {
-                        fetchUrlSync(url, method, headersJson, body)
+                        fetchUrlSync(url, method, headersJson, body, fetchBase)
                     }
                     TrackLog.d(TAG, "    HTTP $statusCode (${responseBody.length} bytes)")
 
@@ -508,41 +594,62 @@ internal object QuickJsExecutor {
         method: String,
         headersJson: String,
         body: String?,
+        fetchBase: String,
     ): Pair<Int, String> {
-        val builder = Request.Builder().url(url)
-
-        var hasUserAgent = false
-        try {
-            val headersObj = JSONObject(headersJson)
-            for (key in headersObj.keys()) {
-                val value = headersObj.optString(key, "")
+        var currentUrl = url
+        var currentHeaders = parseHeaders(headersJson)
+        repeat(ModuleSandboxPolicy.MAX_REDIRECTS + 1) {
+            if (!ModuleSandboxPolicy.allowsDestination(currentUrl, fetchBase)) {
+                throw IllegalStateException("Module network destination is not permitted")
+            }
+            val builder = Request.Builder().url(currentUrl)
+            var hasUserAgent = false
+            for ((key, value) in currentHeaders) {
                 builder.header(key, value)
                 if (key.equals("user-agent", ignoreCase = true)) hasUserAgent = true
             }
-        } catch (_: Exception) {
-        }
+            if (!hasUserAgent) builder.header("User-Agent", MODULE_USER_AGENT)
 
-        if (!hasUserAgent) {
-            builder.header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                    "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-            )
-        }
+            when (method.uppercase(Locale.ROOT)) {
+                "POST" -> builder.post((body ?: "").toRequestBody(JSON_MEDIA))
+                "PUT" -> builder.put((body ?: "").toRequestBody(JSON_MEDIA))
+                "DELETE" -> builder.delete()
+                "HEAD" -> builder.head()
+                else -> builder.get()
+            }
 
-        when (method.uppercase(Locale.ROOT)) {
-            "POST" -> builder.post((body ?: "").toRequestBody("application/json; charset=utf-8".toMediaType()))
-            "PUT" -> builder.put((body ?: "").toRequestBody("application/json; charset=utf-8".toMediaType()))
-            "DELETE" -> builder.delete()
-            "HEAD" -> builder.head()
-            else -> builder.get()
+            clientFor(fetchBase).newCall(builder.build()).execute().use { response ->
+                if (response.code in 300..399) {
+                    val next = response.header("Location")
+                        ?.let { response.request.url.resolve(it)?.toString() }
+                        ?: throw IllegalStateException("Module redirect without a usable Location")
+                    currentHeaders = ModuleSandboxPolicy.headersForRedirect(currentUrl, next, currentHeaders)
+                    currentUrl = next
+                    return@repeat
+                }
+                val body = response.body ?: return response.code to ""
+                if (body.contentLength() > ModuleSandboxPolicy.MAX_RESPONSE_BYTES) {
+                    throw IllegalStateException("Module response exceeded the size limit")
+                }
+                val bytes = body.byteStream().use { readBounded(it, ModuleSandboxPolicy.MAX_RESPONSE_BYTES) }
+                return response.code to bytes.toString(Charsets.UTF_8)
+            }
         }
-
-        syncHttpClient.newCall(builder.build()).execute().use { response ->
-            val responseBody = response.body?.string() ?: ""
-            return response.code to responseBody
-        }
+        throw IllegalStateException("Module request followed too many redirects")
     }
+
+    private fun parseHeaders(headersJson: String): Map<String, String> = runCatching {
+        val obj = JSONObject(headersJson)
+        buildMap {
+            for (key in obj.keys()) put(key, obj.optString(key, ""))
+        }
+    }.getOrDefault(emptyMap())
+
+    private const val MODULE_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
+    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     // ── Polyfills ────────────────────────────────────────────────────────
 

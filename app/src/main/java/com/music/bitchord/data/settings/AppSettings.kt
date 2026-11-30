@@ -14,6 +14,7 @@ import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.DebugLog as Debug
 import com.music.bitchord.data.ExploreCategoryFilter
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.scrobbling.ScrobbleRetry
 import com.music.bitchord.data.canvas.SpotifyToken
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -773,9 +774,6 @@ object AppSettings {
      * always behaved.
      */
     val prioritizeSyllableSync = MutableStateFlow(true)
-
-    /** User-issued credential required by api.paxsenix.org. */
-    val paxSenixApiKey = MutableStateFlow("")
 
     val geminiTranslation get() = KoAppSettings.geminiTranslation // [KO] lyrics ai
     val geminiApiKey get() = KoAppSettings.geminiApiKey // [KO] lyrics ai
@@ -1969,7 +1967,12 @@ object AppSettings {
     private fun readLyricsSources(): Set<LyricsSource> {
         val stored = prefs.getString(KEY_LYRICS_SOURCES, null)
             ?: return LyricsSource.offered.toSet()
-        val chosen = stored.split(",").toSources()
+        val names = stored.split(",").filter { it.isNotBlank() }
+        val chosen = names.toSources()
+        // [KO] up1101: a list that named only sources since removed (PaxSenix,
+        // Musixmatch) would otherwise leave no source at all; read it as never
+        // chosen. A deliberately empty list ("") stays empty.
+        if (names.isNotEmpty() && chosen.isEmpty()) return LyricsSource.offered.toSet()
         val seen = prefs.getString(KEY_LYRICS_SOURCES_SEEN, null)
             ?.split(",")?.toSources()
             ?: LEGACY_SOURCES
@@ -1986,12 +1989,10 @@ object AppSettings {
      */
     private val LEGACY_SOURCES = setOf(
         LyricsSource.LYRICS_PLUS,
-        LyricsSource.PAXSENIX,
         LyricsSource.BETTER_LYRICS,
         LyricsSource.SIMP_MUSIC,
         LyricsSource.KUGOU,
         LyricsSource.LRCLIB,
-        LyricsSource.MUSIXMATCH,
         LyricsSource.GENIUS,
     )
 
@@ -2018,13 +2019,6 @@ object AppSettings {
     fun setPrioritizeSyllableSync(value: Boolean) {
         prioritizeSyllableSync.value = value
         prefs.edit().putBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, value).apply()
-    }
-
-    fun setPaxSenixApiKey(value: String) {
-        val normalized = com.music.bitchord.data.lyrics.normalizePaxSenixApiKey(value)
-        paxSenixApiKey.value = normalized
-        putSecret(KEY_PAXSENIX_API_KEY, normalized)
-        com.music.bitchord.data.lyrics.PaxSenix.setApiKey(normalized)
     }
 
     fun setGeminiTranslation(value: Boolean) =
@@ -2218,6 +2212,10 @@ object AppSettings {
     fun setLastfmSessionKey(value: String) {
         lastfmSessionKey.value = value
         putSecret(KEY_LASTFM_SESSION_KEY, value)
+        // Disconnecting is a sign-out: the listens waiting to be delivered
+        // belong to the account that just left and must not be sent under the
+        // next one, nor left on disk for it to find.
+        if (value.isBlank()) ScrobbleRetry.clearLastFm()
     }
 
     fun setSpotifySpdcToken(value: String) {
@@ -2320,6 +2318,7 @@ object AppSettings {
     fun setListenBrainzToken(value: String) {
         listenBrainzToken.value = value
         putSecret(KEY_LISTENBRAINZ_TOKEN, value)
+        if (value.isBlank()) ScrobbleRetry.clearListenBrainz()
     }
 
     fun setListenBrainzPrimaryArtistOnly(value: Boolean) {
@@ -2673,6 +2672,9 @@ object AppSettings {
         KEY_LASTFM_SECRET,
         KEY_LISTENBRAINZ_TOKEN,
         KEY_SPOTIFY_SPDC_TOKEN,
+        // [KO] PaxSenix is gone (upstream 1.10.1), but its key was a credential:
+        // the name stays here so a plaintext copy in an older backup is never
+        // exported or imported; KoAppSettings.readLyricsAndAiSettings purges it.
         KEY_PAXSENIX_API_KEY,
         KEY_GEMINI_API_KEY,
         // The AI timing key is a credential like the rest and is kept in the
@@ -2839,6 +2841,7 @@ object AppSettings {
     private const val KEY_LYRICS_SOURCES_SEEN = "lyrics_sources_seen"
     private const val KEY_LYRICS_SOURCE_ORDER = "lyrics_source_order"
     internal const val KEY_PRIORITIZE_SYLLABLE_SYNC = "prioritize_syllable_sync"
+    // [KO] Removed source's credential name: kept only to keep it out of exports and purge it.
     internal const val KEY_PAXSENIX_API_KEY = "paxsenix_api_key"
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"

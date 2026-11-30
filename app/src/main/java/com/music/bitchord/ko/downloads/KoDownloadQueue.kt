@@ -382,10 +382,15 @@ internal object KoDownloadQueue {
         true
     }
 
-    fun startService(context: Context): Throwable? =
-        runCatching {
+    fun startService(context: Context): Throwable? {
+        // up1101: marked before asking, so the download recovery worker sees
+        // this process already starting the service (upstream DAT-06's "no
+        // duplicate notification"), and cleared again when Android refuses.
+        Downloads.noteServiceStartRequested()
+        return runCatching {
             ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
-        }.exceptionOrNull()
+        }.exceptionOrNull()?.also { Downloads.noteServiceStartFailed() }
+    }
     /**
      * Start the service for a just-enqueued track, or take the row back if
      * Android refuses. A background process leaves it queued for [onForeground];
