@@ -63,7 +63,7 @@ class KoMuzoClientTest {
 
     private fun found(remaining: Int? = 99) = KoMuzoClient.Answer(200, BODY, remaining)
 
-    private suspend fun KoMuzoClient.ask(
+    private suspend fun KoMuzoClient.lookUp(
         id: String = ID,
         purpose: KoMuzoClient.Purpose = KoMuzoClient.Purpose.PLAYING,
         request: StreamRequest = StreamRequest.Lossless,
@@ -77,14 +77,14 @@ class KoMuzoClientTest {
         val fetch = FakeFetch { found() }
         val c = client(fetch, key = "")
         assertFalse(c.offered)
-        assertNull(c.ask())
+        assertNull(c.lookUp())
         assertEquals(0, fetch.calls.size)
     }
 
     @Test
     fun `the lookup asks the lossless endpoint with the key as a header only`() = runBlocking {
         val fetch = FakeFetch { found() }
-        val entry = client(fetch).ask()
+        val entry = client(fetch).lookUp()
         assertNotNull(entry)
         assertEquals(listOf(CDN1, CDN2), entry!!.origins)
         val (url, headers) = fetch.calls.single()
@@ -100,8 +100,8 @@ class KoMuzoClientTest {
         val store = MemStore()
         val fetch = FakeFetch { found() }
         val c = client(fetch, store)
-        assertNotNull(c.ask())
-        assertNotNull(c.ask())
+        assertNotNull(c.lookUp())
+        assertNotNull(c.lookUp())
         assertEquals(1, fetch.calls.size)
         assertTrue(logs.contains("muzo: cached $ID"))
 
@@ -113,7 +113,7 @@ class KoMuzoClientTest {
         assertEquals(0, again.calls.size)
 
         t += KoMuzoClient.ENTRY_TTL_MS
-        assertNotNull(restarted.ask())
+        assertNotNull(restarted.lookUp())
         assertEquals(1, again.calls.size)
     }
 
@@ -122,18 +122,18 @@ class KoMuzoClientTest {
         val store = MemStore()
         val fetch = FakeFetch { KoMuzoClient.Answer(404, null, 98) }
         val c = client(fetch, store)
-        assertNull(c.ask())
-        assertNull(c.ask())
+        assertNull(c.lookUp())
+        assertNull(c.lookUp())
         assertEquals(1, fetch.calls.size)
         assertTrue(logs.contains("muzo: no file $ID (remembered)"))
 
         val again = FakeFetch { KoMuzoClient.Answer(404, null, 97) }
         val restarted = client(again, store)
-        assertNull(restarted.ask())
+        assertNull(restarted.lookUp())
         assertEquals(0, again.calls.size)
 
         t += KoMuzoClient.MISS_TTL_MS
-        assertNull(restarted.ask())
+        assertNull(restarted.lookUp())
         assertEquals(1, again.calls.size)
     }
 
@@ -142,19 +142,19 @@ class KoMuzoClientTest {
         val store = MemStore()
         val fetch = FakeFetch { KoMuzoClient.Answer(429, null, 0) }
         val c = client(fetch, store)
-        assertNull(c.ask())
+        assertNull(c.lookUp())
         assertTrue(logs.contains("muzo: quota spent until 2026-12-01T00:00:00Z"))
-        assertNull(c.ask(ID2))
+        assertNull(c.lookUp(ID2))
         assertEquals(1, fetch.calls.size)
 
         val again = FakeFetch { found() }
         val restarted = client(again, store)
         t = Instant.parse("2026-11-30T23:59:59Z").toEpochMilli()
-        assertNull(restarted.ask(ID2))
+        assertNull(restarted.lookUp(ID2))
         assertEquals(0, again.calls.size)
 
         t = Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()
-        assertNotNull(restarted.ask(ID2))
+        assertNotNull(restarted.lookUp(ID2))
         assertEquals(1, again.calls.size)
     }
 
@@ -162,9 +162,9 @@ class KoMuzoClientTest {
     fun `remaining zero keeps the file but spends the day`() = runBlocking {
         val fetch = FakeFetch { found(remaining = 0) }
         val c = client(fetch)
-        assertNotNull(c.ask())
+        assertNotNull(c.lookUp())
         assertTrue(logs.contains("muzo: quota spent until 2026-12-01T00:00:00Z"))
-        assertNull(c.ask(ID2))
+        assertNull(c.lookUp(ID2))
         assertEquals(1, fetch.calls.size)
     }
 
@@ -173,23 +173,23 @@ class KoMuzoClientTest {
         var remaining = 31
         val fetch = FakeFetch { found(remaining = remaining--) }
         val c = client(fetch)
-        assertNotNull(c.ask(ID, KoMuzoClient.Purpose.BACKGROUND))
+        assertNotNull(c.lookUp(ID, KoMuzoClient.Purpose.BACKGROUND))
         assertEquals(1, fetch.calls.size)
 
         // 31 was left before that lookup: one more background ask takes it to 30.
-        assertNotNull(c.ask(ID2, KoMuzoClient.Purpose.BACKGROUND))
+        assertNotNull(c.lookUp(ID2, KoMuzoClient.Purpose.BACKGROUND))
         assertEquals(2, fetch.calls.size)
 
         // 30 left: the reserve is the playing row's.
-        assertNull(c.ask(ID3, KoMuzoClient.Purpose.BACKGROUND))
+        assertNull(c.lookUp(ID3, KoMuzoClient.Purpose.BACKGROUND))
         assertEquals(2, fetch.calls.size)
         assertTrue(logs.contains("muzo: reserve kept remaining=30 for background"))
-        assertNotNull(c.ask(ID3, KoMuzoClient.Purpose.PLAYING))
+        assertNotNull(c.lookUp(ID3, KoMuzoClient.Purpose.PLAYING))
         assertEquals(3, fetch.calls.size)
 
         // A count read yesterday says nothing about today's credits.
         t = Instant.parse("2026-12-01T00:00:01Z").toEpochMilli()
-        assertNotNull(c.ask(ID4, KoMuzoClient.Purpose.BACKGROUND))
+        assertNotNull(c.lookUp(ID4, KoMuzoClient.Purpose.BACKGROUND))
         assertEquals(4, fetch.calls.size)
     }
 
@@ -197,9 +197,9 @@ class KoMuzoClientTest {
     fun `low power or a metered link stops background lookups only`() = runBlocking {
         val fetch = FakeFetch { found() }
         val c = client(fetch, background = { false })
-        assertNull(c.ask(ID, KoMuzoClient.Purpose.BACKGROUND))
+        assertNull(c.lookUp(ID, KoMuzoClient.Purpose.BACKGROUND))
         assertEquals(0, fetch.calls.size)
-        assertNotNull(c.ask(ID, KoMuzoClient.Purpose.PLAYING))
+        assertNotNull(c.lookUp(ID, KoMuzoClient.Purpose.PLAYING))
         assertEquals(1, fetch.calls.size)
     }
 
@@ -207,9 +207,9 @@ class KoMuzoClientTest {
     fun `a refused key is logged once and ends every lookup this run`() = runBlocking {
         val fetch = FakeFetch { KoMuzoClient.Answer(401, null, null) }
         val c = client(fetch)
-        assertNull(c.ask())
-        assertNull(c.ask(ID2))
-        assertNull(c.ask(ID3))
+        assertNull(c.lookUp())
+        assertNull(c.lookUp(ID2))
+        assertNull(c.lookUp(ID3))
         assertEquals(1, fetch.calls.size)
         assertEquals(1, logs.count { it == "muzo: key refused" })
     }
@@ -220,7 +220,7 @@ class KoMuzoClientTest {
         val fetch = FakeFetch { KoMuzoClient.Answer(503, null, 90) }
         val c = client(fetch, store)
         try {
-            c.ask()
+            c.lookUp()
             fail("a failed lookup must reach the caller's cooldown")
         } catch (e: IOException) {
             assertTrue(e.message!!.contains("HTTP 503"))
@@ -230,12 +230,12 @@ class KoMuzoClientTest {
         assertFalse(store.saved?.misses.orEmpty().containsKey(ID))
 
         // Inside ten minutes the same play does not ask again.
-        assertNull(c.ask())
+        assertNull(c.lookUp())
         assertEquals(3, fetch.calls.size)
 
         t += KoMuzoClient.TRANSIENT_MISS_MS
         fetch.answer = { found() }
-        assertNotNull(c.ask())
+        assertNotNull(c.lookUp())
         assertEquals(4, fetch.calls.size)
     }
 
@@ -243,12 +243,12 @@ class KoMuzoClientTest {
     fun `timeouts are retried and keep the transport fault as the cause`() = runBlocking {
         var n = 0
         val fetch = FakeFetch { if (n++ < 2) throw SocketTimeoutException("slow") else found() }
-        assertNotNull(client(fetch).ask())
+        assertNotNull(client(fetch).lookUp())
         assertEquals(3, fetch.calls.size)
 
         val dead = FakeFetch { throw SocketTimeoutException("slow") }
         try {
-            client(dead).ask(ID2)
+            client(dead).lookUp(ID2)
             fail("a lookup that never answered must throw")
         } catch (e: IOException) {
             assertTrue(e.cause is SocketTimeoutException)
@@ -260,8 +260,8 @@ class KoMuzoClientTest {
     fun `a lossy or capped ask never spends a credit`() = runBlocking {
         val fetch = FakeFetch { found() }
         val c = client(fetch)
-        assertNull(c.ask(request = StreamRequest.Best))
-        assertNull(c.ask(request = StreamRequest.Capped(320)))
+        assertNull(c.lookUp(request = StreamRequest.Best))
+        assertNull(c.lookUp(request = StreamRequest.Capped(320)))
         assertEquals(0, fetch.calls.size)
     }
 
@@ -283,7 +283,7 @@ class KoMuzoClientTest {
         val store = MemStore()
         val fetch = FakeFetch { found() }
         val c = client(fetch, store)
-        val entry = c.ask()!!
+        val entry = c.lookUp()!!
         val stream = c.streamOf(ID, entry.origins.first(), "muzo", StreamRequest.Lossless)
         assertEquals("Bearer $KEY", stream.headers["Authorization"])
         assertEquals("flac", stream.format.codec)
@@ -304,18 +304,18 @@ class KoMuzoClientTest {
     fun `a CDN refusal tries the next origin, then earns one fresh lookup`() = runBlocking {
         val fetch = FakeFetch { found() }
         val c = client(fetch)
-        c.ask()
+        c.lookUp()
         assertEquals(CDN2, c.nextOrigin(ID, CDN1))
         assertNull(c.nextOrigin(ID, CDN2))
         assertFalse(c.cdnRefused(ID, 500))
         assertFalse(c.cdnRefused(ID, null))
 
         assertTrue(c.cdnRefused(ID, 403))
-        assertNotNull(c.ask())
+        assertNotNull(c.lookUp())
         assertEquals(2, fetch.calls.size)
 
         assertTrue(c.cdnRefused(ID, 404))
-        assertNull(c.ask())
+        assertNull(c.lookUp())
         assertEquals(2, fetch.calls.size)
         assertTrue(logs.any { it.startsWith("muzo: $ID file refused HTTP 404 again") })
     }
@@ -327,7 +327,7 @@ class KoMuzoClientTest {
             found()
         }
         val c = client(fetch)
-        val answers = (1..5).map { async { c.ask() } }.awaitAll()
+        val answers = (1..5).map { async { c.lookUp() } }.awaitAll()
         assertTrue(answers.all { it != null })
         assertEquals(1, fetch.calls.size)
     }
@@ -336,9 +336,9 @@ class KoMuzoClientTest {
     fun `an answer without a usable https file is not cached`() = runBlocking {
         val fetch = FakeFetch { KoMuzoClient.Answer(200, """{"format":"flac","url":"http://plain.example/a.flac"}""", 80) }
         val c = client(fetch)
-        assertNull(c.ask())
+        assertNull(c.lookUp())
         val mp3 = FakeFetch { KoMuzoClient.Answer(200, """{"format":"mp3","url":"$CDN1"}""", 80) }
-        assertNull(client(mp3).ask(ID2))
+        assertNull(client(mp3).lookUp(ID2))
     }
 
     @Test
@@ -349,7 +349,7 @@ class KoMuzoClientTest {
         val ids = (0..KoMuzoClient.MAX_ENTRIES).map { "muzo%07d".format(it) }
         for (id in ids) {
             t += 1
-            assertNotNull(c.ask(id))
+            assertNotNull(c.lookUp(id))
         }
         val entries = store.saved!!.entries
         assertEquals(KoMuzoClient.MAX_ENTRIES, entries.size)
