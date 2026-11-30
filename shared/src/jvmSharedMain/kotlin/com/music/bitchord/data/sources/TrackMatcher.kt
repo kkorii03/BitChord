@@ -67,6 +67,9 @@ object TrackMatcher {
         val albumId: String? = null,
         /** A soundtrack upload that printed no performer, so title/work is the only evidence. */
         val noPerformer: Boolean = false,
+        /** [KO] muzo: the row's own YouTube id, and whether the row is positively an audio track (see [KoMuzoRow]). */
+        val youtubeId: String? = null,
+        val audioTrack: Boolean? = null,
     )
 
     fun targetOf(song: Song) = Target(
@@ -82,6 +85,8 @@ object TrackMatcher {
             .filter { it.isNotBlank() }
             .distinct(),
         song.albumId,
+        youtubeId = com.music.bitchord.ko.KoMuzoRow.youtubeIdOf(song), // [KO] muzo
+        audioTrack = com.music.bitchord.ko.KoMuzoRow.audioTrack(song), // [KO] muzo
     )
 
     // ── Asking ──────────────────────────────────────────────────────────────
