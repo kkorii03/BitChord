@@ -1,10 +1,14 @@
 package com.music.bitchord.ko
 
 import com.music.bitchord.data.sources.StreamRequest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -330,6 +334,56 @@ class KoMuzoClientTest {
         val answers = (1..5).map { async { c.lookUp() } }.awaitAll()
         assertTrue(answers.all { it != null })
         assertEquals(1, fetch.calls.size)
+    }
+
+    @Test
+    fun `a walk that stops waiting still keeps the answer it paid for`() = runBlocking {
+        val sent = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
+        val fetch = FakeFetch {
+            sent.complete(Unit)
+            answer.await()
+            found()
+        }
+        val c = client(fetch)
+        // The walk lost its race to a faster source after the paid ask went out.
+        val walk = launch { c.lookUp() }
+        sent.await()
+        walk.cancelAndJoin()
+        answer.complete(Unit)
+
+        // The next walk gets the answer already paid for, not a second charge.
+        assertNotNull(c.lookUp())
+        assertEquals(1, fetch.calls.size)
+    }
+
+    @Test
+    fun `a walk whose window ends mid-lookup does not pay twice`() = runBlocking {
+        val answer = CompletableDeferred<Unit>()
+        val fetch = FakeFetch {
+            answer.await()
+            found()
+        }
+        val c = client(fetch)
+        // The resolver's per-source window (four seconds on the automatic walks).
+        assertNull(withTimeoutOrNull(100) { c.lookUp() })
+        answer.complete(Unit)
+
+        assertNotNull(c.lookUp())
+        assertEquals(1, fetch.calls.size)
+    }
+
+    @Test
+    fun `two walks on one failed lookup count the failure once`() = runBlocking {
+        val fetch = FakeFetch {
+            delay(20)
+            KoMuzoClient.Answer(503, null, 90)
+        }
+        val c = client(fetch)
+        val outcomes = (1..2).map { async { runCatching { c.lookUp() } } }.awaitAll()
+        assertEquals(1, outcomes.count { it.exceptionOrNull() is IOException })
+        assertEquals(1, outcomes.count { it.isSuccess && it.getOrNull() == null })
+        assertEquals(3, fetch.calls.size)
     }
 
     @Test

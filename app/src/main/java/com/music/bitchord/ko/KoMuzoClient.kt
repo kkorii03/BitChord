@@ -4,7 +4,12 @@ import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
 import com.music.bitchord.data.sources.StreamRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,6 +46,8 @@ internal class KoMuzoClient(
     private val log: (String) -> Unit = {},
     /** The low-power / metered gate a background lookup must pass. */
     private val backgroundAllowed: () -> Boolean = { true },
+    /** Where a paid lookup runs, apart from the walk that asked for it. */
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     /** One GET. A thrown [IOException] is a transport failure (timeout, reset), retried like a 5xx. */
     fun interface Fetch {
@@ -86,7 +93,8 @@ internal class KoMuzoClient(
     private val saveLock = Mutex()
     @Volatile private var loaded = false
     private var snap = Snapshot()
-    private val flights = ConcurrentHashMap<String, Mutex>()
+    /** The one lookup in flight per id; walks await it, none owns it. */
+    private val flights = ConcurrentHashMap<String, Deferred<Result<Entry?>>>()
     /** A 5xx / timeout after its retries: a miss for this play, not remembered on disk. */
     private val transientMiss = ConcurrentHashMap<String, Long>()
     /** Ids a CDN refusal already earned their one fresh lookup. */
@@ -129,7 +137,8 @@ internal class KoMuzoClient(
     /**
      * The file for [id], from the cache or one lookup, or null when Muzo has
      * none to give now. Throws [IOException] when the lookup failed after its
-     * retries, so the caller's cooldown counts it.
+     * retries, so the caller's cooldown counts it (only the walk that started
+     * that lookup; a walk that joined it gets null, as it did under the lock).
      */
     suspend fun entry(id: String, request: StreamRequest, purpose: Purpose): Entry? {
         if (!offered || keyRefused) return null
@@ -143,13 +152,27 @@ internal class KoMuzoClient(
             return it
         }
         if (blocked(id, purpose)) return null
-        val flight = flights.getOrPut(id) { Mutex() }
-        return flight.withLock {
-            // Another walk may have answered while this one waited.
-            cached(id)?.let { return@withLock it }
-            if (blocked(id, purpose, quiet = true)) return@withLock null
-            ask(id)
+        // The paid lookup runs in [scope], not in this walk: a walk that times
+        // out or loses its race only stops waiting, and the answer it paid for
+        // is still kept for the next one (review MUZO-CR-1 / QUOTA-1).
+        val mine = scope.async<Result<Entry?>>(start = CoroutineStart.LAZY) {
+            // Another walk may have answered while this one was getting here.
+            cached(id)?.let { return@async Result.success(it) }
+            if (blocked(id, purpose, quiet = true)) return@async Result.success(null)
+            try {
+                Result.success(ask(id))
+            } catch (e: IOException) {
+                Result.failure(e)
+            }
         }
+        val flight = flights.putIfAbsent(id, mine)
+        if (flight != null) {
+            mine.cancel()
+        } else {
+            mine.invokeOnCompletion { flights.remove(id, mine) }
+        }
+        // Only the walk that started the lookup counts its failure, as before.
+        return (flight ?: mine).await().getOrElse { if (flight == null) throw it else null }
     }
 
     /** A stream for one origin of [id]'s file, carrying the bearer the CDN needs. */
