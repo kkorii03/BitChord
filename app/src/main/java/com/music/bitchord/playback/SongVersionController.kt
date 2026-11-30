@@ -1367,7 +1367,9 @@ internal class SongVersionController(
         if (index !in 0 until exoPlayer.mediaItemCount) return
         val now = exoPlayer.getMediaItemAt(index)
         val replacement = QueueShuffle.withQueueMetadata(
-            resolved.toMediaItem(useDownloadedFile = !forceStream),
+            // [KO] MUZO-AUTOVER-1: a version installed over a video row is video-origin (no Muzo),
+            // as every songVersion answer already is; music-only's raw late answer was not.
+            resolved.copy(isVideoOrigin = true).toMediaItem(useDownloadedFile = !forceStream),
             newEntryId = now.queueEntryId,
             newCanonicalIndex = now.canonicalIndex,
             newTier = now.queueTier,

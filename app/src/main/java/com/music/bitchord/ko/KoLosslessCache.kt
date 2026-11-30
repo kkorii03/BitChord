@@ -98,13 +98,13 @@ class KoLosslessCache(
      * survives a restart with the bytes it describes: after one, the metadata
      * is all that is left of the in-memory stream choice.
      */
-    fun completeUpgradeRendition(videoId: String): String? {
+    fun completeUpgradeRendition(videoId: String, skip: (String) -> Boolean = { false }): String? {
         if (cache() == null) return null
         // A copy prefetched during this play must not take over its key until
         // the queue moves on: a seek reopens the plain URI, and handing it the
         // FLAC entry at the Opus entry's byte offset breaks the extractor.
         if (videoId in upgradeKeyDeferred) return null
-        val candidates = renditionCandidates(videoId)
+        val candidates = renditionCandidates(videoId, skip)
         val chosen = if (candidates.isEmpty()) {
             null
         } else {
@@ -112,10 +112,12 @@ class KoLosslessCache(
         }
         // Review 11-17 (RG1-1): a copy refused while it plays is not taken away
         // from this play's seeks, the same reason as the deferral above.
+        // [KO] MUZO-CACHE-1: a Muzo copy ([skip]) is never kept for a barred row, playing or not.
         return koKeepRefusedPlayingCopy(chosen, tracker.reopenPinFor(videoId), isComplete, isRefused)
+            ?.takeUnless(skip) ?: chosen
     }
 
-    private fun renditionCandidates(videoId: String): List<CachedRendition> =
+    private fun renditionCandidates(videoId: String, skip: (String) -> Boolean = { false }): List<CachedRendition> =
         losslessRenditionCandidates(
             videoId = videoId,
             keys = renditionKeysFor(videoId),
@@ -123,7 +125,7 @@ class KoLosslessCache(
             markedLossless = isLosslessRendition,
             keptOrigin = isKeptOrigin,
             containerOf = ::containerForCompleteCopy,
-            refused = isRefused,
+            refused = { isRefused(it) || skip(it) },
         )
 
     /** Whether [key] is lossless by its marker or by the container it holds. */

@@ -542,15 +542,21 @@ object AudioCache {
             // still held.
             ?.let { videoId ->
                 val rendition = QualityUpgrade.cacheTag(spec.uri)
+                // [KO] MUZO-CACHE-1: a row not known to be an audio track never reads an entry holding Muzo's bytes.
+                val barred = com.music.bitchord.ko.KoMuzoCacheGate.barred(
+                    spec.uri.getQueryParameter("n"),
+                    spec.uri.getQueryParameter(com.music.bitchord.ko.KoMuzoRow.PARAM),
+                )
+                val skip: (String) -> Boolean = { barred && isMuzoCopy(it) }
                 when {
                     rendition != null -> "$videoId#$rendition"
                     SourceResolver.canSubstituteForYouTube() ->
-                        completeUpgradeRendition(videoId)
-                            ?: "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it) ?: it }
-                    else -> completeUpgradeRendition(videoId)
-                        ?: completeSibling(videoId, videoId)
+                        completeUpgradeRendition(videoId, skip)
+                            ?: "$videoId#alt${atmosKeySuffix()}".let { completeSibling(videoId, it, skip) ?: it }
+                    else -> completeUpgradeRendition(videoId, skip)
+                        ?: completeSibling(videoId, videoId, skip)
                         ?: videoId
-                }
+                }.let { com.music.bitchord.ko.KoMuzoCacheGate.keyFor(it, barred, ::isMuzoCopy) }
             }
             // A source-backed track keys on the source and its track id alone.
             // The full URI would work but carries the title and artist used
@@ -601,16 +607,17 @@ object AudioCache {
      * second, byte-identical 3.8 MB itag 251 file under the plain key, while
      * offline plays came straight off disk.
      */
-    private fun completeSibling(videoId: String, preferred: String): String? {
+    private fun completeSibling(videoId: String, preferred: String, skip: (String) -> Boolean = { false }): String? {
         if (openedCache == null) return null
         // Ahead of the connectivity check, which is a binder call: nearly every
         // open is of an entry that already holds something.
-        if (cache.getCachedSpans(preferred).isNotEmpty()) return null
+        // [KO] MUZO-CACHE-1: a Muzo copy is no answer for a barred row ([skip]), nor is a sibling holding one.
+        if (cache.getCachedSpans(preferred).isNotEmpty() && !skip(preferred)) return null
         val siblings = listOf(videoId, "$videoId$ALT_SUFFIX", "$videoId$ALT_SUFFIX-noatmos")
-            .filter { it != preferred }
+            .filter { it != preferred && !skip(it) }
         // [KO] A copy whose source row was refused since (another recording) is no sibling.
         if (isOffline()) return siblings.firstOrNull { key -> isComplete(key) && !isRefusedCopy(key) }
-        if (preferred != videoId) return null
+        if (preferred != videoId && !skip(preferred)) return null
         return siblings.firstOrNull { key -> isComplete(key) && isKeptOrigin(key) && !isRefusedCopy(key) }
     }
 
@@ -624,8 +631,17 @@ object AudioCache {
      * cached under `videoId#hifi`. See [CacheRenditionChoice].
      */
     /** [KO] hq-lossless */
-    private fun completeUpgradeRendition(videoId: String): String? =
-        koLossless.completeUpgradeRendition(videoId) // [KO] hq-lossless
+    private fun completeUpgradeRendition(videoId: String, skip: (String) -> Boolean = { false }): String? =
+        koLossless.completeUpgradeRendition(videoId, skip) // [KO] hq-lossless
+
+    /** [KO] MUZO-CACHE-1: whether [key]'s entry was written from a Muzo stream (its served-source tag). */
+    private fun isMuzoCopy(key: String): Boolean = runCatching {
+        if (openedCache == null) return@runCatching false
+        com.music.bitchord.ko.KoMuzoCacheGate.muzoServed(
+            cache.getContentMetadata(key).get(META_SERVED_SOURCE, null as String?),
+            com.music.bitchord.ko.KoMuzo.kindOf,
+        )
+    }.getOrDefault(false)
 
     /** [KO] Review SW7A-2: keeps [videoId]'s plain key off any complete upgrade copy until the queue moves on. */
     fun deferUpgradeKey(videoId: String) = koLossless.deferUpgradeKey(videoId)
@@ -679,6 +695,12 @@ object AudioCache {
             cache.getCachedSpans(key).isNotEmpty() &&
                 cache.getContentMetadata(key).get(META_ORIGIN, null as String?) == Origin.YOUTUBE.name
         }.getOrDefault(false)
+    }
+
+    /** [KO] MUZO-CACHE-1: whether the entry [key] holds no bytes at all (no open cache holds none; an unreadable one: false). */
+    fun holdsNothing(key: String): Boolean {
+        if (openedCache == null) return true
+        return runCatching { cache.getCachedSpans(key).isEmpty() }.getOrDefault(false)
     }
 
     /** Whether every byte of the entry [key] is on disk. */
@@ -904,7 +926,10 @@ object AudioCache {
         koEvents.noteServed(mediaId) // [KO] served-progress
         val key = spec.key ?: keyFactory.buildCacheKey(spec)
         val origin = originOf(spec.uri, mediaId, servedUrl)
-        val servedSource = servedSourceOf(spec.uri, mediaId).identity
+        // [KO] MUZO-CACHE-1: a barred row's own plain `#nomuzo` entry is filled from YouTube only; no source to name.
+        // (Its upgrade entry is filled by its own parked stream, which names itself.)
+        val youtubeOnly = com.music.bitchord.ko.KoMuzoCacheGate.isDiverted(key) && QualityUpgrade.cacheTag(spec.uri) == null
+        val servedSource = if (youtubeOnly) null else servedSourceOf(spec.uri, mediaId).identity
         val song = notedSongs[mediaId]
         // Automix's analysis-only read: its own YouTube Opus download, made
         // whatever the track is actually playing from. Never playback.
@@ -978,9 +1003,15 @@ object AudioCache {
      * the choice already serving the track.
      */
     private fun servedSourceOf(uri: Uri, mediaId: String): ServedSource {
-        val upgrade = QualityUpgrade.forcedStream(uri)
+        // [KO] MUZO-CACHE-1: the resolver never serves a barred row Muzo's parked or pinned stream, so neither names its entry.
+        val barred = com.music.bitchord.ko.KoMuzoCacheGate.barred(
+            uri.getQueryParameter("n"),
+            uri.getQueryParameter(com.music.bitchord.ko.KoMuzoRow.PARAM),
+        )
+        val muzoBarred: (SourceStream) -> Boolean = { barred && com.music.bitchord.ko.KoMuzo.isMuzo(it) }
+        val upgrade = QualityUpgrade.forcedStream(uri)?.takeUnless(muzoBarred)
         val choice = if (upgrade == null && uri.getQueryParameter("s") == null) {
-            StreamChoice.of(mediaId)
+            StreamChoice.of(mediaId)?.takeUnless(muzoBarred)
         } else {
             null
         }

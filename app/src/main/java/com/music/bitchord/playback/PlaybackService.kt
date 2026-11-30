@@ -2505,7 +2505,15 @@ class PlaybackService : MediaLibraryService() {
             // been found — see [QualityUpgrade]. Answered before anything
             // else, and without re-resolving: this exact URL is what the
             // player was told it was getting when it agreed to the swap.
-            QualityUpgrade.forcedStream(dataSpec.uri)?.let { upgraded ->
+            // [KO] MUZO-CACHE-1: parked streams and pins are per id, not per row. A
+            // row not known to be an audio track is never handed Muzo's.
+            val muzoBarredRow = com.music.bitchord.ko.KoMuzoCacheGate.barred(
+                dataSpec.uri.getQueryParameter("n"),
+                dataSpec.uri.getQueryParameter(com.music.bitchord.ko.KoMuzoRow.PARAM),
+            )
+            QualityUpgrade.forcedStream(dataSpec.uri)
+                ?.takeUnless { muzoBarredRow && com.music.bitchord.ko.KoMuzo.isMuzo(it) }
+                ?.let { upgraded ->
                 // An audition opens this same stream before a note of the one
                 // playing has been touched — see [auditionUpgrade] — so what it
                 // is about to be handed describes a swap that has not happened
@@ -2580,6 +2588,42 @@ class PlaybackService : MediaLibraryService() {
                     )
                 }
                 StreamChoice.consumeExpired(videoId)
+            }
+            // [KO] MUZO-CACHE-1: see [com.music.bitchord.ko.KoMuzoCacheGate.step].
+            if (muzoBarredRow) {
+                val muzoKey = dataSpec.key ?: AudioCache.cacheKeyOf(dataSpec.uri)
+                val muzoStep = com.music.bitchord.ko.KoMuzoCacheGate.step(
+                    barred = true,
+                    diverted = com.music.bitchord.ko.KoMuzoCacheGate.isDiverted(muzoKey),
+                    muzoPinned = serving != null && com.music.bitchord.ko.KoMuzo.isMuzo(serving),
+                    marked = QualityUpgrade.cacheTag(dataSpec.uri) != null,
+                    heldByYouTube = { AudioCache.heldByYouTube(muzoKey) },
+                    holdsNothing = { AudioCache.holdsNothing(muzoKey) },
+                )
+                when (muzoStep) {
+                    com.music.bitchord.ko.KoMuzoCacheGate.Step.PROCEED -> Unit
+                    com.music.bitchord.ko.KoMuzoCacheGate.Step.REFUSE ->
+                        throw java.io.IOException("muzo: $videoId is no audio row; its entry is not Muzo's to continue")
+                    com.music.bitchord.ko.KoMuzoCacheGate.Step.YOUTUBE, com.music.bitchord.ko.KoMuzoCacheGate.Step.REPIN -> {
+                        val repin = muzoStep == com.music.bitchord.ko.KoMuzoCacheGate.Step.REPIN
+                        val streamUrl = try {
+                            runBlocking(about) {
+                                withTimeout(RESOLVE_TIMEOUT_MS) { StreamResolver.resolve(videoId) }
+                            }
+                        } catch (e: TimeoutCancellationException) {
+                            throw java.io.IOException("Stream resolution timed out for $videoId", e)
+                        }
+                        val headers = StreamResolver.mediaHeadersFor(streamUrl)
+                        NerdStats.recordSource(videoId, "YouTube")
+                        // A diverted entry leaves the pin to the shared entry it continues.
+                        if (repin) StreamChoice.remember(videoId, SourceStream(streamUrl, headers = headers), substituted = false)
+                        TrackLog.d("BitChord", "muzo: $videoId is no audio row; serving YouTube into $muzoKey (repin=$repin)", about = videoId)
+                        return@Resolver dataSpec.buildUpon()
+                            .setUri(Uri.parse(streamUrl))
+                            .setHttpRequestHeaders(headers)
+                            .build()
+                    }
+                }
             }
             if (serving != null && com.music.bitchord.ko.KoCachedPrefixStart.refusesSplice(videoId, QualityUpgrade.cacheTag(dataSpec.uri) != null || dataSpec.uri.getQueryParameter(AudioCache.WATCH_READ_PARAM) != null)) throw java.io.IOException("cold-prefix: $videoId moved onto the addon's own rendition; its YouTube entry is not continued by it") // [KO] fix1119 F1
             if (serving != null) {
