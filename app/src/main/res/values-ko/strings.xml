@@ -1345,6 +1345,7 @@
     <string name="replay_this_week">이번 주</string>
     <string name="search_addons_none">활성화된 애드온이 없습니다. 설정 → 소스에서 추가하십시오.</string>
     <string name="search_source_addons">애드온</string>
+    <string name="search_source_device">이 기기</string>
     <string name="show_queue_history">대기열 기록 표시</string>
     <string name="show_queue_history_subtitle">대기열의 지금 재생 중 위에 이전에 재생한 노래를 최대 25곡 표시합니다.</string>
     <string name="signed_by">%1$s의 서명</string>

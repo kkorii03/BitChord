@@ -20,6 +20,7 @@ object ExploreCategoryNames {
         "seasonal" to "시즌",
         "vocaloid & utaite" to "보컬로이드 & 우타이테",
         "vocaloid and utaite" to "보컬로이드 & 우타이테",
+        "hanukkah" to "하누카",
     )
 
     /** [title] in Korean when this is the Korean build and a translation exists. */

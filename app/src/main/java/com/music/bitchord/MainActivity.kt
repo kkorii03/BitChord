@@ -1435,6 +1435,16 @@ private fun BitChordApp(
     val homeListState = rememberLazyListState()
     val exploreListState = rememberLazyListState()
     val moodGenreListState = rememberLazyListState()
+    // [KO] Every category (and the charts tile) shares that list, so a category
+    // opened after another started at the last one's offset. A newly opened one
+    // starts at its top; coming back from a playlist over it, or a recreated
+    // activity, keeps the place because the saved key still matches.
+    var moodGenreListKey by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedMoodGenre?.browseId, selectedMoodGenre?.params) {
+        val key = selectedMoodGenre?.let { "${it.browseId}|${it.params}" }
+        if (key != null && key != moodGenreListKey) moodGenreListState.scrollToItem(0)
+        moodGenreListKey = key
+    }
     val libraryListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val libraryShowAllGridState = rememberLazyGridState()
@@ -4318,7 +4328,7 @@ private fun BitChordApp(
                                     SegmentedControl(
                                         options = listOf(
                                             stringResource(R.string.search_source_youtube),
-                                            stringResource(R.string.library),
+                                            stringResource(R.string.search_source_device), // [KO] device files only
                                             stringResource(R.string.search_source_addons),
                                         ),
                                         selectedIndex = searchSource.ordinal,
@@ -4562,7 +4572,9 @@ private fun BitChordApp(
                         AppRoute.Replay -> stringResource(R.string.replay)
                         null -> when {
                             detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
-                            detail != null -> detail.title
+                            // [KO] A release page's 220dp action pill leaves no room
+                            // for a centred title: only the dimmed bar shows.
+                            detail != null -> ""
                             selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                             // Play's tab is labelled with the listener's own
                             // translation, so the bar's compact title is chosen
@@ -4584,7 +4596,10 @@ private fun BitChordApp(
                     // header has scrolled away, so their floating controls sit
                     // on a dimmed bar instead of over bare artwork.
                     showCollapsedTitle = (rootTabChrome && selectedTab != TAB_SEARCH) ||
-                        (isDetailVisible && detail?.type != BrowseType.ARTIST),
+                        (isDetailVisible && detail?.type != BrowseType.ARTIST) ||
+                        // [KO] A "See all" grid has no heading of its own: the
+                        // artist's shelf grid and Home's mood grid name it here.
+                        (detail != null && detailActiveShelf != null) || route == AppRoute.Moods,
                     backButtonHazeState = hazeState,
                     trailingTitle = if (detail != null && detailActiveShelf != null) detail.title else null,
                     // Search has no large in-list header to hand the title back to —

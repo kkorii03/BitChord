@@ -78,6 +78,7 @@ import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.appleCardKind
+import com.music.bitchord.data.model.appleSubtitleCredit
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.components.LARGE_CARD_CORNER
 import com.music.bitchord.ui.components.MessageState
@@ -827,7 +828,7 @@ internal fun localizeCardSubtitle(subtitle: String): String {
             else -> part
         }
     }
-    return localizedParts.joinToString(delimiter)
+    return localizedParts.joinToString(" · ") // [KO] the app's own separator
 }
 
 /**
@@ -928,7 +929,8 @@ fun VideoShelfCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = localizeCardSubtitle(item.subtitle),
+            // [KO] the artist alone, like the song rows: no YouTube view count.
+            text = remember(item.subtitle) { appleSubtitleCredit(item.subtitle).orEmpty() },
             style = MaterialTheme.typography.bodyMedium,
             color = subtitleColor,
             maxLines = 1,

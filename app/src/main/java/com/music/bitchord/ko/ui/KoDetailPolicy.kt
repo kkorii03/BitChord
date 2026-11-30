@@ -3,6 +3,7 @@ package com.music.bitchord.ko.ui
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
+import com.music.bitchord.data.model.firstArtworkOrStill
 import com.music.bitchord.playback.contextEntryKey
 
 /**
@@ -70,6 +71,21 @@ internal fun DetailPage.mergeDetailContinuation(
         hiddenSongs = hiddenSongs + addedHidden,
         continuation = nextContinuation,
     )
+}
+
+/**
+ * The cover an opened album or playlist page puts over the one it was opened
+ * with, or null to keep that one.
+ *
+ * A card that showed a cover keeps it: an EP's first row is often its music
+ * video, and that row's still replaced the release art (tour1201 home-search-1).
+ * A page opened with no cover ("Playing from", a link) takes the header's, then
+ * the first row's picture or video still.
+ */
+internal fun koOpenedPageArtwork(card: String?, header: String?, rows: List<Song>): String? = when {
+    !card.isNullOrBlank() -> null
+    !header.isNullOrBlank() -> header
+    else -> rows.firstArtworkOrStill()
 }
 
 private fun List<Song>.withArtworkFallback(fallback: String?): List<Song> {

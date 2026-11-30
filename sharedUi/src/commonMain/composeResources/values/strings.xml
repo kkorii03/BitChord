@@ -298,6 +298,7 @@
     <string name="search_filter_all">All</string>
     <string name="search_filter_videos">Videos</string>
     <string name="search_filter_episodes">Episodes</string>
+    <string name="search_section_more">More</string>
     <string name="search_top_result">Top result</string>
     <string name="search_no_results">No results for “%1$s”</string>
     <string name="switch_to_grid_view">Switch to grid view</string>

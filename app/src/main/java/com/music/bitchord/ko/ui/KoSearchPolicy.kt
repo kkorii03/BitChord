@@ -1,5 +1,6 @@
 package com.music.bitchord.ko.ui
 
+import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.UiState
@@ -34,6 +35,14 @@ internal fun startupDeferredWork(signedIn: Boolean): List<StartupDeferredWork> =
  */
 internal fun retrySearchAllowed(source: SearchSource, query: String): Boolean =
     query.isNotBlank() || source == SearchSource.LIBRARY
+
+/**
+ * The result filter once the field reads [newValue]. Clearing the field starts
+ * a new search, so the chip picked for the last one (Playlists) no longer
+ * narrows the next query (tour1201 home-search-11). Typing keeps it.
+ */
+internal fun koFilterAfterQueryChange(newValue: String, current: SearchFilter): SearchFilter =
+    if (newValue.isBlank()) SearchFilter.ALL else current
 
 /**
  * Whether the cached page for a query may answer a request without a network

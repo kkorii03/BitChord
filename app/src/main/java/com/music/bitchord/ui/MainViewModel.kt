@@ -59,7 +59,6 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.detailListingState
 import com.music.bitchord.data.model.replacesDownloadedPreview
-import com.music.bitchord.data.model.firstArtworkOrStill
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.HomeSource
 import com.music.bitchord.data.model.mergeHomeShelves
@@ -155,6 +154,8 @@ import com.music.bitchord.ko.ui.koInstallEventHooks
 import com.music.bitchord.ko.ui.localMusicLoadState
 import com.music.bitchord.ko.ui.mergeDetailContinuation
 import com.music.bitchord.ko.ui.koMirroredDetailRows
+import com.music.bitchord.ko.ui.koOpenedPageArtwork
+import com.music.bitchord.ko.ui.koFilterAfterQueryChange
 import com.music.bitchord.ko.ui.retrySearchAllowed
 import com.music.bitchord.ko.ui.reuseCachedSearchPage
 import com.music.bitchord.ko.ui.searchPageState
@@ -2414,6 +2415,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onQueryChange(newValue: String) {
         _query.value = newValue
         if (newValue.isBlank()) {
+            // [KO] Set directly: onFilterChange would run a search.
+            _filter.value = koFilterAfterQueryChange(newValue, _filter.value)
             searchSubmitted = false
             _suggestions.value = emptyList()
             _typeaheadResults.value = emptyList()
@@ -3211,11 +3214,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             // image even when its video rows have stills. The
                             // page used to fall straight to the default icon;
                             // take the first row's picture (or its video id's
-                            // still) so the header shows a cover again.
-                            if (artwork.isNullOrBlank()) {
-                                artwork = (page.songs + page.suggested + page.hiddenSongs)
-                                    .firstArtworkOrStill()
-                            }
+                            // still) so the header shows a cover again. A card
+                            // that brought its own cover keeps it.
+                            artwork = koOpenedPageArtwork(
+                                card = thumbnailUrl,
+                                header = page.header?.thumbnailUrl,
+                                rows = page.songs + page.suggested + page.hiddenSongs,
+                            )
                             description = page.description
                             // A page whose only rows are videos (Liked Music's
                             // hidden ones) is not an empty page: keep those rows

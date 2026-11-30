@@ -32,6 +32,26 @@ class SearchFilterTest {
         }
     }
 
+    // tour1201 home-search-10: Episodes sat between Videos and Albums.
+    @Test
+    fun `chips keep the upstream order with episodes after playlists and library last`() {
+        assertEquals(
+            listOf(
+                SearchFilter.ALL,
+                SearchFilter.SONGS,
+                SearchFilter.VIDEOS,
+                SearchFilter.ALBUMS,
+                SearchFilter.ARTISTS,
+                SearchFilter.PLAYLISTS,
+                SearchFilter.EPISODES,
+                SearchFilter.LIBRARY,
+            ),
+            SearchFilter.entries.toList(),
+        )
+        // The chip row maps ordinals onto the entries without the auth-only one.
+        assertTrue(SearchFilter.entries.dropLast(1).none { it.requiresAuth })
+    }
+
     @Test
     fun `all filters have distinct non-empty labels`() {
         val labels = SearchFilter.entries.map { it.label }

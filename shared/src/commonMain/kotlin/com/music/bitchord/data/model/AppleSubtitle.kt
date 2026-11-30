@@ -81,6 +81,13 @@ fun appleSubtitleCredit(subtitle: String): String? {
 private val COVER_CREDIT = Regex("""커버|(?i:\bcover\b)|歌ってみた""")
 
 /**
+ * Whether one •-separated part of a subtitle is a YouTube count ("조회수 26만회",
+ * "1.2M views", "구독자") rather than a name, for lines that keep several names.
+ */
+fun isSubtitleTally(part: String): Boolean =
+    part.trim().let { it.matches(TALLY) || it.lowercase() in COUNT_WORDS }
+
+/**
  * The second line a card draws, from its localized kind label and credit.
  *
  * A song names only its artist, the way Apple Music's song rows do; albums and

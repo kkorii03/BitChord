@@ -233,7 +233,7 @@ fun SearchScreen(
     val artistsLabel = stringResource(Res.string.artists)
     val albumsLabel = stringResource(Res.string.albums)
     val playlistsLabel = stringResource(Res.string.playlists)
-    val moreLabel = stringResource(Res.string.more)
+    val moreLabel = stringResource(Res.string.search_section_more) // [KO] a heading, not the "더 보기" button
     // Tapping the search tab from the nav bar sets focusRequested;
     // respond by focusing the field and opening the keyboard.
     LaunchedEffect(focusRequested) {
@@ -1260,7 +1260,7 @@ private fun BrowseRow(item: BrowseItem, onClick: () -> Unit, onLongPress: (() ->
             )
             Text(
                 text = appleCardKind(item.type)?.let { appleSubtitleText(item.subtitle, it) }
-                    ?: item.subtitle.ifBlank {
+                    ?: item.subtitle.replace(" • ", " · ").ifBlank { // [KO] the app's separator
                         // A hit the ids cannot classify is not an "Other"; the
                         // word is an internal enum, and showing it in Korean
                         // read as an untranslated leftover. A card with no

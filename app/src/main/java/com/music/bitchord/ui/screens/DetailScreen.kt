@@ -172,6 +172,7 @@ import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.artistCountValue
 import com.music.bitchord.data.model.appleCardKind
+import com.music.bitchord.data.model.isSubtitleTally
 import com.music.bitchord.data.model.AlbumSubtitle
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.playingRowMatcher
@@ -799,9 +800,8 @@ fun DetailScreen(
             // than sitting between the action row and the songs.
             // The artist's counts close it, under the text, so a page whose blurb is
             // empty still gets the section for them.
-            val hasStats = isArtist &&
-                (artistCountValue(page.subscriberCountText) != null ||
-                    artistCountValue(page.monthlyListenerCount) != null)
+            // [KO] Apple Music shows no YouTube subscriber count: only the listeners chip.
+            val hasStats = isArtist && artistCountValue(page.monthlyListenerCount) != null
             // The header holds Apple's logo here, so the ink goes at the foot of the page instead.
             val aboutSignature = if (isArtist && appleArt?.logoUrl != null) signature else null
             val showAbout = (!description.isNullOrBlank() &&
@@ -821,7 +821,7 @@ fun DetailScreen(
                         stats = if (hasStats) {
                             {
                                 ArtistStatsRow(
-                                    subscriberCountText = page.subscriberCountText,
+                                    subscriberCountText = null, // [KO] see hasStats
                                     monthlyListenerCount = page.monthlyListenerCount,
                                     palette = palette,
                                 )
@@ -2660,7 +2660,7 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
-    val credit = parts.filter { it != year && it != kind }.joinToString(", ")
+    val credit = parts.filter { it != year && it != kind && !isSubtitleTally(it) }.joinToString(", ") // [KO] no view counts
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
     // An artist grouped out of a device folder is a plain track list, not an

@@ -2,7 +2,9 @@ package com.music.bitchord.data.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AppleSubtitleTest {
 
@@ -90,5 +92,24 @@ class AppleSubtitleTest {
     fun aSongWithoutACreditKeepsItsKind() {
         assertEquals("노래", appleSubtitleLine(AppleCardKind.SONG, "노래", null))
         assertEquals("노래", appleSubtitleLine(AppleCardKind.SONG, "노래", "   "))
+    }
+
+    // tour1201 home-search-3: a playlist header credit kept "조회수 26만회".
+    @Test
+    fun aHeaderPartThatCountsIsATallyNotAName() {
+        assertTrue(isSubtitleTally("조회수 26만회"))
+        assertTrue(isSubtitleTally(" 1.2M views "))
+        assertTrue(isSubtitleTally("구독자"))
+        assertFalse(isSubtitleTally("Gan2M"))
+        assertFalse(isSubtitleTally("21 Savage"))
+        assertFalse(isSubtitleTally("50 Cent"))
+    }
+
+    // tour1201 home-search-2: a music-video card drew "Kis-My-Ft2 • 조회수 809만회".
+    @Test
+    fun aVideoCardKeepsOnlyItsArtist() {
+        assertEquals("Kis-My-Ft2", appleSubtitleCredit("Kis-My-Ft2 • 조회수 809만회"))
+        assertEquals("TREASURE (트레저)", appleSubtitleCredit("TREASURE (트레저) • 조회수 1.1억회"))
+        assertEquals("IVE", appleSubtitleCredit("IVE • 1.2M views"))
     }
 }

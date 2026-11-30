@@ -15,6 +15,13 @@ class ExploreCategoryNamesTest {
     }
 
     @Test
+    fun theSeasonalHanukkahTileIsKorean() {
+        assertEquals("하누카", ExploreCategoryNames.koreanTitle("Hanukkah"))
+        assertEquals("하누카", ExploreCategoryNames.displayTitle("Hanukkah", "ko-KR"))
+        assertEquals("Hanukkah", ExploreCategoryNames.displayTitle("Hanukkah", "en"))
+    }
+
+    @Test
     fun matchingIgnoresCaseAndSpacing() {
         assertEquals("애니메이션 & 사운드트랙", ExploreCategoryNames.koreanTitle("  anime   & SOUNDTRACKS "))
         assertEquals("보컬로이드 & 우타이테", ExploreCategoryNames.koreanTitle("Vocaloid and utaite"))

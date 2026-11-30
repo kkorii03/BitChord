@@ -580,10 +580,12 @@ enum class SearchFilter(
     ALL("전체", null),
     SONGS("노래", "EgWKAQIIAWoKEAkQChAFEAMQBA=="),
     VIDEOS("비디오", "EgWKAQIQAWoKEAkQChAFEAMQBA=="),
-    EPISODES("에피소드", null),
     ALBUMS("앨범", "EgWKAQIYAWoKEAkQChAFEAMQBA=="),
     ARTISTS("아티스트", "EgWKAQIgAWoKEAkQChAFEAMQBA=="),
     PLAYLISTS("플레이리스트", "EgWKAQIoAWoKEAkQChAFEAMQBA=="),
+    /** The fork's extra chip, after the upstream ones (tour1201 home-search-10). */
+    EPISODES("에피소드", null),
+    /** Must stay last: the chip row indexes the entries without it by ordinal. */
     LIBRARY("보관함", "agIYBA==", requiresAuth = true);
 }
 

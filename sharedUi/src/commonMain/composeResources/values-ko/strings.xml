@@ -178,12 +178,13 @@
     <string name="search_filter_all">전체</string>
     <string name="search_filter_videos">비디오</string>
     <string name="search_filter_episodes">에피소드</string>
+    <string name="search_section_more">기타</string>
     <string name="search_top_result">상위 검색 결과</string>
     <string name="search_hint">아티스트, 노래, 가사 등</string>
     <string name="search_no_results">‘%1$s’에 대한 결과 없음</string>
     <string name="search_library_empty">로컬 음악 폴더의 노래를 검색하십시오.</string>
     <string name="search_library_hint">노래, 아티스트 및 앨범</string>
-    <string name="search_library_no_results">로컬 음악에서 ‘%1$s’에 대한 결과 없음</string>
+    <string name="search_library_no_results">이 기기의 음악에서 ‘%1$s’에 대한 결과 없음</string>
     <string name="selected">선택됨</string>
     <string name="share">공유</string>
     <string name="shelf_artists_on_the_rise">떠오르는 아티스트</string>

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,9 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -231,7 +236,7 @@ internal fun MoodGenreRow(
 }
 
 /**
- * A category tile with the first playlist's cover under its label. The server's
+ * A category tile with the first playlist's cover beside its stripe. The server's
  * own tile art is still skipped: those images have English titles painted into
  * them. A tile without a cover yet stays the solid colour it always was.
  */
@@ -265,10 +270,12 @@ private fun MoodGenreCard(
 }
 
 /**
- * A category tile in its own colour with the title at the foot — Apple Music's
- * browse tile. A caller without a cover passes [showArtwork] = false and gets
- * the colour plus a single Korean label; with a cover the photograph shows
- * under the label, and the TV app keeps its default.
+ * A solid stripe down the left and the category's cover filling the rest,
+ * redrawn as a duotone of the stripe's colour so every card reads as one
+ * tinted sleeve rather than a photo pasted onto a swatch. The tint also keeps
+ * the Korean label clear of any English title painted into the cover. A caller
+ * without a cover yet passes [showArtwork] = false and gets the stripe and the
+ * tint's placeholder alone.
  *
  * Only the artwork: the caller sizes, clips and makes it clickable, which is
  * how the TV app wraps the same sleeve in its own focus treatment.
@@ -280,52 +287,84 @@ fun MoodGenreSleeve(
     titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
     showArtwork: Boolean = true,
 ) {
-    val base = remember(item.stripeColor, item.title) { moodBaseColor(item) }
-    Box(modifier = modifier.background(base)) {
-        if (showArtwork) {
-            item.thumbnailUrl?.let { artwork ->
-                AsyncImage(
-                    model = artwork,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    val tone = remember(item.stripeColor, item.title) { moodTone(item) }
+    Box(modifier = modifier.background(tone.stripe)) {
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(1f - MOOD_STRIPE_FRACTION)
+                .background(tone.placeholder),
+        ) {
+            if (showArtwork) {
+                item.thumbnailUrl?.let { artwork ->
+                    AsyncImage(
+                        model = artwork,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = tone.duotone,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-            // The fade only at the foot, so the photograph keeps its own colour
-            // across the rest of the tile.
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = .82f),
-                        ),
-                    ),
-            )
         }
+        // Pale stripes (Energize's cream, Feel good's mint) would swallow
+        // white type; a soft shade under the title keeps it legible.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .24f), .62f to Color.Transparent)),
+        )
         Text(
             text = ExploreCategoryNames.displayTitle(item.title, appLanguageTag()),
-            style = titleStyle,
+            style = titleStyle.copy(
+                shadow = Shadow(Color.Black.copy(alpha = .35f), offset = Offset(0f, 1f), blurRadius = 6f),
+            ),
             fontWeight = FontWeight.Bold,
-            color = if (showArtwork) Color.White else readableOn(base),
+            color = Color.White,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(Alignment.TopStart)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         )
     }
 }
 
-/** Black or white, whichever stays legible on the tile's own colour. */
-private fun readableOn(background: Color): Color =
-    if (background.luminance() > 0.36f) Color.Black else Color.White
+private class MoodTone(val stripe: Color, val placeholder: Color, val duotone: ColorFilter)
 
-/** The category's own colour, or a muted stand-in when YouTube sent none. */
-private fun moodBaseColor(item: MoodGenre): Color =
-    item.stripeColor?.let { Color(it.toInt()) } ?: fallbackMoodColor(item.title)
+private fun moodTone(item: MoodGenre): MoodTone {
+    val base = item.stripeColor?.let { Color(it.toInt()) } ?: fallbackMoodColor(item.title)
+    // YouTube's palette is already pastel; a touch of black keeps it from
+    // glowing against the black page.
+    val stripe = lerp(base, Color.Black, .08f)
+    val shadow = lerp(base, Color.Black, .68f)
+    val highlight = lerp(base, Color.White, .32f)
+    return MoodTone(
+        stripe = stripe,
+        placeholder = lerp(shadow, highlight, .45f),
+        duotone = duotone(shadow, highlight),
+    )
+}
+
+/**
+ * Maps each pixel's luminance onto the ramp [shadow] to [highlight]. Offsets
+ * are in 0..255, which Compose honours on Skia too (it rescales them).
+ */
+private fun duotone(shadow: Color, highlight: Color): ColorFilter {
+    fun channel(from: Float, to: Float): FloatArray {
+        val span = to - from
+        return floatArrayOf(span * .299f, span * .587f, span * .114f, 0f, from * 255f)
+    }
+    return ColorFilter.colorMatrix(
+        ColorMatrix(
+            channel(shadow.red, highlight.red) +
+                channel(shadow.green, highlight.green) +
+                channel(shadow.blue, highlight.blue) +
+                floatArrayOf(0f, 0f, 0f, 1f, 0f),
+        ),
+    )
+}
 
 /** For a button that came without YouTube's colour: muted, never neon. */
 private fun fallbackMoodColor(title: String): Color = when ((title.hashCode() and Int.MAX_VALUE) % 8) {
@@ -346,6 +385,9 @@ private val MOOD_CARD_SHAPE = RoundedCornerShape(LARGE_CARD_CORNER)
 
 /** Width over height; a two-column phone row lands at about 100dp tall. */
 const val MOOD_CARD_ASPECT = 1.72f
+
+/** How much of the card the solid stripe covers before the artwork starts. */
+private const val MOOD_STRIPE_FRACTION = .28f
 
 /**
  * The narrowest a mood card is let get before the row drops a column.
