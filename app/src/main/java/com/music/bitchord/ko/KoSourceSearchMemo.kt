@@ -87,7 +87,7 @@ internal object KoSourceSearchMemo {
             remembered.remove(key)
             return null
         }
-        return entry.stream
+        return entry.stream.takeIf { KoMuzo.servesRow(it, target) } // [KO] muzo: never another row's (or a video row's) Muzo file
     }
 
     internal fun targetKey(target: TrackMatcher.Target): String = listOf(

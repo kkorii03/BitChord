@@ -3025,7 +3025,7 @@ class PlaybackService : MediaLibraryService() {
         val uri = item.localConfiguration?.uri ?: return@withContext null
         val resolver = streamResolver ?: return@withContext null
         // Ungated: the receiver plays items this player is not on.
-        val resolved = DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(uri)) }.uri
+        val resolved = com.music.bitchord.ko.KoMuzo.forCast(DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(uri)) }, item.mediaId) // [KO] muzo: the receiver cannot send the key
         if (resolved.scheme == "http" || resolved.scheme == "https") {
             CastStream(resolved.toString(), CastPlayback.mimeTypeOf(resolved))
         } else {
@@ -3042,7 +3042,7 @@ class PlaybackService : MediaLibraryService() {
             } else null
             if (fallback != null) {
                 runCatching {
-                    DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(fallback.toUri())) }.uri
+                    com.music.bitchord.ko.KoMuzo.forCast(DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(fallback.toUri())) }, item.mediaId) // [KO] muzo
                         .takeIf { it.scheme == "http" || it.scheme == "https" }
                 }.getOrNull()?.let { url ->
                     CastStream(url.toString(), CastPlayback.mimeTypeOf(url))

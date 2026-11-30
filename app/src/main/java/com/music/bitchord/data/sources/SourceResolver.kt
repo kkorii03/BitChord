@@ -478,6 +478,8 @@ object SourceResolver {
         album = uri.getQueryParameter("l"),
         isExplicit = uri.getQueryParameter("e")?.let { it == "1" },
         isVideo = uri.getQueryParameter("m") == "1",
+        youtubeId = com.music.bitchord.ko.KoMuzoRow.youtubeId(uri.getQueryParameter("v")), // [KO] muzo
+        audioTrack = com.music.bitchord.ko.KoMuzoRow.audioTrackParam(uri.getQueryParameter(com.music.bitchord.ko.KoMuzoRow.PARAM)), // [KO] muzo
     )
 
     /**
@@ -1808,6 +1810,7 @@ object SourceResolver {
         checkFileLength: Boolean = false,
         queries: List<String> = TrackMatcher.queries(target), // [KO] TG2 artist-only Telegram query
     ): SearchOutcome {
+        com.music.bitchord.ko.KoMuzo.identityOutcome(source, target, request)?.let { return it } // [KO] muzo: asked by the row's own id, never searched
         var last = SearchOutcome()
         var matchOn = target
         for (query in queries) { // [KO] TG2

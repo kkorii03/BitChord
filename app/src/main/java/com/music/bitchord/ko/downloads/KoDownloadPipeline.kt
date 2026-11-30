@@ -74,6 +74,7 @@ internal object KoDownloadPipeline {
         quality: DownloadQuality,
         hq: HqDownloadSource,
     ): Downloads.Route {
+        check(com.music.bitchord.ko.KoMuzo.pairAllowed(track, hq.sourceConfigId, hq.trackId)) { "동영상 곡에는 Muzo 음원을 쓰지 않습니다" } // [KO] muzo
         val stream = SourceResolver.forDownloadVerified(
             sourceConfigId = hq.sourceConfigId,
             trackId = hq.trackId,

@@ -2290,6 +2290,7 @@ object AudioCache {
     /** [KO] hq-lossless */
     fun onTrackBecameCurrent(mediaId: String?) {
         koLossless.onTrackBecameCurrent(mediaId) // [KO] hq-lossless
+        com.music.bitchord.ko.KoMuzo.onTrackBecameCurrent(mediaId) // [KO] muzo: only the playing row may spend the reserve
         StreamChoice.onTrackBecameCurrent(mediaId) // [KO] RG1-2: a refused row's lapsed clock goes with its play
     }
 

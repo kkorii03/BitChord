@@ -2194,6 +2194,7 @@ object HqAudioVerify {
             if (refusal != null) {
                 UnmeasuredMemory.note(stream.sourceConfigId, stream.trackId, "HTTP $refusal")
             }
+            com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, (e as? DownloadRefused)?.code ?: (e as? FreshRetryFailed)?.code) // [KO] muzo
             if (e !is FreshRetryFailed) {
                 // The candidate server failed this time. Recorded so the next
                 // candidate choice can prefer a host that actually answered,
@@ -2327,6 +2328,7 @@ object HqAudioVerify {
             // Calling plain [MusicSource.stream] handed back the very URL that
             // had just been refused, so the retry never reached the module.
             is ModuleSource -> source.streamFresh(trackId, request)
+            is com.music.bitchord.ko.KoMuzoSource -> source.streamFresh(stream, request) // [KO] muzo: next origin, else one fresh lookup
             else -> source.stream(trackId, request)
         }
     }
