@@ -76,6 +76,8 @@ private val REDACTIONS = listOf(
     ),
     Regex("""(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s,]+"""),
     Regex("""(?i)(x-bitchord-(?:token|proof):\s*)[^\s,]+"""),
+    // [KO] muzo: a header map printed as `{Authorization=Bearer …}` and the X-API-Key header.
+    Regex("""(?i)((?:authorization=\s*(?:bearer|token|basic)\s+|x-api-key[:=]\s*))[^\s,}]+"""),
     Regex("""(?i)((?:set-)?cookie:\s*)[^\r\n]+"""),
 )
 
