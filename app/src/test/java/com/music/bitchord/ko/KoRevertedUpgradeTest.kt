@@ -107,7 +107,7 @@ class KoRevertedUpgradeTest {
     @Test
     fun `the resolver and the playing track's fill use the mark`() {
         val service = source("playback/PlaybackService.kt")
-        val forcedBranch = service.substringAfter("QualityUpgrade.forcedStream(dataSpec.uri)?.let { upgraded ->")
+        val forcedBranch = service.substringAfter("QualityUpgrade.forcedStream(dataSpec.uri)").substringAfter("?.let { upgraded ->")
             .substringBefore("return@Resolver")
         assertTrue(forcedBranch.contains("KoCacheFill.recordsServedUpgrade(proving)"))
         assertFalse(forcedBranch.contains("if (!proving) {"))
