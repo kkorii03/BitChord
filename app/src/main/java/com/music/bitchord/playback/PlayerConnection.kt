@@ -840,7 +840,7 @@ private fun Song.matchQuery(): String = buildString {
     // track keeps [isVideoOrigin] for AutoMix, but is intentionally audio here
     // so the normal source-quality upgrade path can improve it.
     if (isVideo) append("&m=1")
-    append(com.music.bitchord.ko.KoMuzoRow.param(this)) // [KO] muzo: only a row known to be an audio track may use Muzo
+    append(com.music.bitchord.ko.KoMuzoRow.param(this@matchQuery)) // [KO] muzo: only a row known to be an audio track may use Muzo
 }
 
 /**

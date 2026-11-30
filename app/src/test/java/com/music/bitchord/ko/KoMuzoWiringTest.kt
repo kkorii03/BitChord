@@ -35,7 +35,7 @@ class KoMuzoWiringTest {
         // The playback URI carries the row's id and its audio-track flag to the loader thread.
         assertHas(resolver, "youtubeId = com.music.bitchord.ko.KoMuzoRow.youtubeId(uri.getQueryParameter(\"v\"))")
         assertHas(resolver, "audioTrack = com.music.bitchord.ko.KoMuzoRow.audioTrackParam(uri.getQueryParameter(com.music.bitchord.ko.KoMuzoRow.PARAM))")
-        assertHas(source("playback/PlayerConnection.kt"), "append(com.music.bitchord.ko.KoMuzoRow.param(this))")
+        assertHas(source("playback/PlayerConnection.kt"), "append(com.music.bitchord.ko.KoMuzoRow.param(this@matchQuery))")
     }
 
     @Test
