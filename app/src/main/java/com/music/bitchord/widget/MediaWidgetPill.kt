@@ -108,11 +108,15 @@ class MediaWidgetPill : AppWidgetProvider() {
                     disc to (cachedBody ?: MediaWidgetArt.pill(context, snapshot.artworkUrl, widthPx, heightPx, key))
                 } ?: continue
                 val (disc, body) = drawn
+                // [KO] widget-lag: what is saved now, not what was read before
+                // the cover was drawn — see MediaWidget.render. A new cover
+                // since then is a newer render's to push.
+                val now = MediaWidgetSnapshot.latestFor(key, MediaWidgetSnapshot.load(context)) ?: continue
                 // A track with no cover, or one that failed, shows the
                 // placeholder disc rather than the previous track's picture.
                 lastDisc = disc
                 lastBody[id] = body
-                manager.push(id, views(context, snapshot, disc, body))
+                manager.push(id, views(context, now, disc, body))
             }
         }
 

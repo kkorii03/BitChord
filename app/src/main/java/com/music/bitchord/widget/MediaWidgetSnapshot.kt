@@ -65,6 +65,14 @@ internal data class MediaWidgetSnapshot(
         )
 
         /**
+         * [KO] widget-lag: what a push made after drawing the cover for
+         * [drawnArtwork] should show — [now], the state saved at push time — or
+         * null when the cover has changed since, which a newer render pushes.
+         */
+        fun latestFor(drawnArtwork: String?, now: MediaWidgetSnapshot): MediaWidgetSnapshot? =
+            now.takeIf { it.artworkUrl == drawnArtwork }
+
+        /**
          * The snapshot the service publishes for what is current now.
          *
          * A [song] of null means the queue no longer has a track. That has to
@@ -185,4 +193,16 @@ internal data class MediaWidgetSnapshot(
         private const val KEY_CAN_LIKE = "can_like"
         private const val KEY_SHUFFLE = "shuffle"
     }
+}
+
+/**
+ * [KO] widget-lag: hands each widget refresh a ticket, so the settle redraw
+ * runs for the last refresh in a burst of taps and not once per tap.
+ */
+internal class WidgetSettle {
+    private val latest = java.util.concurrent.atomic.AtomicLong()
+
+    fun ticket(): Long = latest.incrementAndGet()
+
+    fun isLatest(ticket: Long): Boolean = latest.get() == ticket
 }

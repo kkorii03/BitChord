@@ -18,6 +18,7 @@ import com.music.bitchord.playback.PlayerDeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -129,6 +130,21 @@ abstract class MediaWidget : AppWidgetProvider() {
          */
         fun refresh(context: Context) {
             val app = context.applicationContext
+            redraw(app)
+            // [KO] widget-lag (phone 12-01, vc236): the 4×1 on the home screen
+            // showed the state from before the last tap — the pause glyph while
+            // paused, play while playing — so every tap did the opposite of
+            // what it showed, though the service had saved the right state each
+            // time. One more redraw once the taps stop puts the saved state up
+            // again; covers are cached by then, so it is one push per burst.
+            val ticket = settle.ticket()
+            scope.launch {
+                delay(SETTLE_REDRAW_MS)
+                if (settle.isLatest(ticket)) redraw(app)
+            }
+        }
+
+        private fun redraw(app: Context) {
             MediaWidgetPill.refresh(app)
             scope.launch {
                 val manager = runCatching { AppWidgetManager.getInstance(app) }.getOrNull() ?: return@launch
@@ -215,8 +231,12 @@ abstract class MediaWidget : AppWidgetProvider() {
                 key = key,
                 cornerRadiusPx = size.cornerRadiusPx,
             )
+            // [KO] widget-lag: drawing the cover can take seconds, and a tap in
+            // that time saves a newer state. Pushing the snapshot read before
+            // the draw put the old play/pause glyph back over the new one.
+            val now = MediaWidgetSnapshot.latestFor(snapshot.artworkUrl, MediaWidgetSnapshot.load(context)) ?: return
             lastArt[id] = art
-            manager.push(id, views(context, snapshot, size, art))
+            manager.push(id, views(context, now, size, art))
         }
 
         // ---- views ----
@@ -433,6 +453,12 @@ abstract class MediaWidget : AppWidgetProvider() {
          * [refresh] is not called from a receiver at all.
          */
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        /** [KO] widget-lag: the settle redraw belongs to the last [refresh] only. */
+        private val settle = WidgetSettle()
+
+        /** [KO] widget-lag: how long after the last change the settle redraw runs. */
+        private const val SETTLE_REDRAW_MS = 700L
 
         /** How long any one widget's artwork may take before it is given up on. */
         private const val RENDER_TIMEOUT_MS = 8_000L
