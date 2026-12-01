@@ -11016,7 +11016,12 @@ class PlaybackService : MediaLibraryService() {
         // answers EMPTY, and is refreshed on the launcher and the watch too.
         val exoPlayer = player ?: return
         val song = exoPlayer.currentMediaItem?.toSong()
-        val reported: Player = mediaSession?.player ?: exoPlayer
+        // [KO] widget-lag: the live deck, not the session facade. The facade is
+        // a SimpleBasePlayer whose state is a copy refreshed in onEvents, after
+        // every other callback; read from onIsPlayingChanged it still held the
+        // old playWhenReady and overwrote the right one, so the widget showed
+        // pause while paused and play while playing (vc237 log, 12-01 13:23).
+        val reported: Player = sessionFacade?.current ?: mediaSession?.player ?: exoPlayer
         val snapshot = MediaWidgetSnapshot.fromPlayback(
             // Null is an answer, not a reason to return: a queue that has been
             // cleared has to clear the widget too (see fromPlayback).

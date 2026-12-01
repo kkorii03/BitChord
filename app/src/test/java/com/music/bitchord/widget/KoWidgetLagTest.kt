@@ -61,6 +61,30 @@ class KoWidgetLagTest {
         assertTrue(settle.isLatest(playAgain))
     }
 
+    /**
+     * vc237 log 12-01 13:23: the 4×1 widget still showed the opposite glyph.
+     * publishWidgetState runs from onIsPlayingChanged, inside the delegate's
+     * callback flush; the session facade (a SimpleBasePlayer) refreshes its
+     * copied state only in onEvents, after that, so reading playWhenReady
+     * through it saved the state from before the tap. SimpleBasePlayer needs a
+     * Looper, so the wiring is pinned on the source like KoFacadeJumpWiringTest.
+     */
+    @Test
+    fun `the widget reads play state from the live deck, not the facade copy`() {
+        val root = java.io.File(".").canonicalFile
+        val service = listOf("app/", "")
+            .map { java.io.File(root, "${it}src/main/java/com/music/bitchord/playback/PlaybackService.kt") }
+            .first { it.exists() }
+            .readText()
+        val publish = service.substringAfter("private fun publishWidgetState(").substringBefore("MediaWidgetSnapshot.save(")
+        val reported = publish.lines().first { it.contains("val reported: Player =") }
+        assertTrue(
+            "the live deck comes before the session facade: $reported",
+            reported.contains("sessionFacade?.current ?: mediaSession?.player"),
+        )
+        assertTrue(publish.contains("isPlaying = playing ?: reported.playWhenReady"))
+    }
+
     private companion object {
         const val COVER = "https://i.ytimg.com/vi/HZvycNhd4Yo/hq.jpg"
     }
