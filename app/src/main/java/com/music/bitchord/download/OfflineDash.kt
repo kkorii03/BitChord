@@ -5,6 +5,7 @@ import android.net.Uri
 import com.music.bitchord.data.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -83,7 +84,9 @@ internal object OfflineDash {
             }.build()
             if (com.music.bitchord.ko.KoMuzo.isGone(url, headers)) throw DownloadHttpException(410, null, "Muzo URL retired")
             val manifest = Http.client.newCall(request(url)).execute().use { response ->
-                if (response.code == 410) com.music.bitchord.ko.KoMuzo.onGone(url, headers)
+                if (response.code == 410) {
+                    runBlocking { com.music.bitchord.ko.KoMuzo.onGone(url, headers) }
+                }
                 if (!response.isSuccessful) error("DASH manifest failed (HTTP ${response.code})")
                 response.body?.string() ?: error("Empty DASH manifest")
             }
