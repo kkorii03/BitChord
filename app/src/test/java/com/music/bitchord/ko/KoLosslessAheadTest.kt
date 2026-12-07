@@ -127,8 +127,29 @@ class KoLosslessAheadTest {
         assertTrue(koFilledByStream("https://a.example/f", null, "https://a.example/f"))
         val service = source("src/main/java/com/music/bitchord/playback/PlaybackService.kt")
         val reads = Regex("""val parkedBefore = QualityUpgrade\.forced\[mediaId\][^\n]*\n\s*QualityUpgrade\.forget\(mediaId\)""")
-        assertEquals("both automatic swaps read the slot before the forget", 2, reads.findAll(service).count())
-        assertEquals(2, Regex("""swapLosslessMidSong\(mediaId, uri, \w+, targetTitle, verified, parkedBefore\)""").findAll(service).count())
+        val forwards = Regex("""swapLosslessMidSong\(mediaId, uri, (?:shelved, targetTitle|stream, target\.title), verified, parkedBefore\)""")
+        assertEquals("both automatic swap sites read the slot before the forget", 2, reads.findAll(service).count())
+        assertEquals("both automatic swap sites receive the captured slot", 2, forwards.findAll(service).count())
+        val look = service.substringAfter("private fun lookForBetterCopy(", "")
+            .substringBefore("private fun waitForUpgradeWords(", "")
+        val shelved = look.substringAfter("if (shelved != null) {", "")
+            .substringBefore("if (deferredProofs.isNotEmpty()) {", "")
+        val apply = service.substringAfter("private suspend fun applyAutomaticUpgrade(", "")
+            .substringBefore("\n    }", "")
+        for (body in listOf(shelved, apply)) {
+            val read = reads.find(body)
+            val forward = forwards.find(body)
+            assertTrue(
+                "each site captures the slot before forgetting and swapping",
+                read != null && forward != null && read.range.last < forward.range.first,
+            )
+        }
+        val report = "val upgradeReport = SourceResolver.SearchReport()"
+        val resumed = look.substringAfter("for ((target, stream) in deferredProofs) {", "").substringBefore(report, "")
+        val fresh = look.substringAfter(report, "").substringBefore("QualityUpgrade.forget(mediaId)", "")
+        assertEquals(2, Regex("""(?m)^\s*applyAutomaticUpgrade\(""").findAll(service).count())
+        assertTrue("applyAutomaticUpgrade(mediaId, uri, stream, requested, currentTier, proof)" in resumed.substringBefore("QualityUpgrade.forget(mediaId)"))
+        assertTrue("applyAutomaticUpgrade(mediaId, uri, better, target, currentTier, answer)" in fresh)
         val swap = source("src/main/java/com/music/bitchord/ko/KoPlaybackLosslessSwap.kt")
         assertTrue("parkedBefore = parkedBefore)" in swap.substringAfter("suspend fun PlaybackService.koSwapLosslessMidSong("))
         val download = source("src/main/java/com/music/bitchord/ko/KoLosslessCache.kt")

@@ -97,7 +97,10 @@ class HqVerifyRgaWiringTest {
             .substringAfter("val upgradeReport = SourceResolver.SearchReport()")
             .substringBefore("QualityUpgrade.forget(mediaId)")
         assertTrue(look.contains("java.util.IdentityHashMap<SourceStream, HqVerificationStore.Verified>()"))
-        assertTrue(look.contains("?.also { koRaceProofs[stream] = it } != null"))
+        val race = look.substringAfter("QualityUpgrade.lookAgain(mediaId, playingSeconds, upgradeReport) { target, stream ->", "")
+            .substringBefore("\n                    }", "")
+        assertTrue(race.contains("val outcome = HqAudioVerify.verifyOutcome(this@PlaybackService, mediaId, target, stream)"))
+        assertTrue(race.trimEnd().endsWith("(outcome as? HqAudioVerify.Outcome.Verified)?.let { koRaceProofs[stream] = it.value } != null"))
         val answer = look.substringAfter("val answer = if (").substringBefore("} else {")
         // The race's proof first; an unproved winner (the live lookup's) is still verified.
         assertTrue(answer.contains("koRaceProofs[better] ?: HqAudioVerify.verify(this@PlaybackService, mediaId, target, better)"))
