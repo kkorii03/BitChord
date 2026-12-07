@@ -401,7 +401,8 @@ object TrackMatcher {
         // side's context is accepted — but only across scripts (CJK-only vs
         // Latin), so same-script packaging never rescues a different title.
         val isTitleMatch = coresMatch(wanted.cores(), got.cores(), containment = true) ||
-            isTranslationMatch(wanted, got) // [KO] title-rules
+            isTranslationMatch(wanted, got) || // [KO] title-rules
+            KoTrackMatcher.bilingualTitleMatches(target, candidate, wanted, got) // [KO] bilingual title
         if (!isTitleMatch) return null
         // Direction matters both ways round: asking for the album cut must not
         // land on the live take, and asking for the live take must not land on

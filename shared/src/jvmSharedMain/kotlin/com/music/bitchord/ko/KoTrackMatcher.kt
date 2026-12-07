@@ -592,7 +592,7 @@ internal object KoTrackMatcher {
         // different song with a shared word gets through. A cover's bracket
         // ("(16-Bit Aespa Emulation)") is dropped by the title parser, which is
         // why the marker check above has to run first.
-        val sameTitle = coresEqual(wanted.cores(), got.cores())
+        val sameTitle = coresEqual(wanted.cores(), got.cores()) || bilingualTitleMatches(target, candidate, wanted, got)
         if (!sameTitle) return false
         // The take has to be the one asked for, in both directions. Album
         // markers count the same way [score] counts them: a no-vocal edition is
@@ -975,7 +975,7 @@ internal object KoTrackMatcher {
             val wanted = parseTitle(target.title, target.artist)
             val got = parseTitle(candidate.title, candidate.artist)
             if (wanted.core.isBlank() || got.core.isBlank()) return "title"
-            if (!coresEqual(wanted.cores(), got.cores())) {
+            if (!coresEqual(wanted.cores(), got.cores()) && !bilingualTitleMatches(target, candidate, wanted, got)) {
                 // A title filed under another script's name is offered to the
                 // sound comparison rather than reported as a plain title miss
                 // — see [isTitleUnverifiedOriginal].
@@ -1469,6 +1469,41 @@ internal object KoTrackMatcher {
             }
             .distinct()
             .toList()
+    }
+
+    internal fun bilingualTitleMatches(target: Target, candidate: Song, wanted: TitleParts, got: TitleParts): Boolean {
+        val wantedReadings = bilingualReadings(target.title, target.artist)
+        val gotReadings = bilingualReadings(candidate.title, candidate.artist)
+        return wantedReadings.any { it in got.cores() || it in gotReadings } ||
+            gotReadings.any { it in wanted.cores() }
+    }
+
+    private fun bilingualReadings(raw: String, artist: String): List<String> {
+        if (!hasHangul(raw)) return emptyList()
+        val text = normalize(raw)
+        val main = dropFeaturing(BRACKETED.replace(text, " ")).trim()
+        fun pair(head: String, tail: String): Boolean {
+            val (hangul, latin) = if (hasHangul(head)) head to tail else tail to head
+            return scriptsOf(hangul) == setOf(Character.UnicodeScript.HANGUL) &&
+                isLatinCore(latin) && isNamedAside(latin) && isTranslationPair(head, tail, artist)
+        }
+
+        return buildList {
+            BRACKETED.findAll(text).forEach { match ->
+                val aside = dropFeaturing(match.groupValues[1]).trim()
+                if (pair(main, aside) && !isArtistName(aside, artist)) foldAside(aside)?.second?.let { add(it) }
+            }
+            // Split only at a script boundary. Either complete name can match, never a fragment.
+            if (scriptsOf(main).size != 2) return@buildList
+            main.indices.filter { main[it].isWhitespace() && it > 0 && !main[it - 1].isWhitespace() }.forEach { gap ->
+                val head = main.substring(0, gap).trim()
+                val tail = main.substring(gap + 1).trim()
+                if (pair(head, tail)) {
+                    foldAside(head)?.second?.let { add(it) }
+                    foldAside(tail)?.second?.let { add(it) }
+                }
+            }
+        }
     }
 
     /**

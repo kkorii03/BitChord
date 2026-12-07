@@ -247,6 +247,7 @@ import com.music.bitchord.playback.smart.AnalysisWindow
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.ByteLru
 import com.music.bitchord.playback.smart.HqAudioVerify
+import com.music.bitchord.playback.smart.SongHearing
 import com.music.bitchord.startup.AppForeground
 import com.music.bitchord.playback.smart.HqVerificationStore
 import com.music.bitchord.playback.smart.VersionAudioAligner
@@ -6680,6 +6681,7 @@ class PlaybackService : MediaLibraryService() {
         // A missing reference belonged to the previous playback attempt, not
         // to this recording. The next play is free to measure it again.
         if (!sameTrackSwap) HqAudioVerify.onPlaybackStarted(setOfNotNull(mediaItem?.mediaId, mediaItem?.localConfiguration?.uri?.getQueryParameter("v"))) // [KO] UPG-7: keep heads proved ahead for this song
+        if (!sameTrackSwap) upgradeWordsWait?.cancel() // [KO] quality proof
         // The outgoing track's low-quality cache entry can be dropped now that
         // its lossless replacement is complete — see [AudioCache.prefetchVerifiedRendition].
         AudioCache.onTrackBecameCurrent(mediaItem?.mediaId)
@@ -6812,6 +6814,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** The background hunt for a better copy of whatever is playing. */
     private var upgradeJob: Job? = null
+    private var upgradeWordsWait: Job? = null // [KO] quality proof
 
     /** Which track [upgradeJob] is hunting for — see [lookForBetterCopy]. */
     private var upgradeFor: String? = null
@@ -8046,7 +8049,10 @@ class PlaybackService : MediaLibraryService() {
         if (on === player && on.currentMediaItem?.mediaId == mediaId) lookForBetterCopy(on)
     }
 
-    private fun lookForBetterCopy(player: ExoPlayer): Boolean {
+    private fun lookForBetterCopy(
+        player: ExoPlayer,
+        deferredProofs: List<Pair<TrackMatcher.Target, SourceStream>> = emptyList(), // [KO] quality proof
+    ): Boolean {
         val item = player.currentMediaItem ?: return false
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -8068,7 +8074,9 @@ class PlaybackService : MediaLibraryService() {
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
             ?.takeIf { com.music.bitchord.ko.KoMuzo.servesUri(it, uri) } // [KO] muzo C: a parked Muzo file only for its own audio row
-        if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) {
+        if (deferredProofs.isNotEmpty()) {
+            if (manual || shelved != null || !QualityUpgrade.couldStillUpgrade(mediaId, uri, resumingProof = true)) return false
+        } else if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) {
             com.music.bitchord.ko.KoQualityUpgrade.logNoLook(mediaId, uri) // [KO] hq-tier
             if (manualUpgradeFor == mediaId) {
                 val refusal = QualityUpgrade.refusalFor(mediaId, uri)
@@ -8223,6 +8231,27 @@ class PlaybackService : MediaLibraryService() {
                     reportManualSwapOutcome(mediaId, outcome)
                     return@launch
                 }
+                if (deferredProofs.isNotEmpty()) { // [KO] quality proof
+                    if (uri == null || OriginalVersion.isPinned(mediaId) || currentIsAtmos(mediaId)) return@launch
+                    val requested = SourceResolver.targetIn(uri)
+                    for ((target, stream) in deferredProofs) {
+                        val current = this@PlaybackService.player?.currentMediaItem
+                        if (current?.mediaId != mediaId || current.localConfiguration?.uri != uri || manualUpgradeFor == mediaId) break
+                        if (SourceRegistry.activeForPlayback().none { it.configId == stream.sourceConfigId }) continue
+                        if (!com.music.bitchord.ko.KoQualityUpgrade.allowsInFlight(mediaId, stream) || HqHostTracker.isResting(HqHostTracker.hostOf(stream.url))) continue
+                        if (StreamRefusalRecovery.refusedStream(stream.url) != null) continue
+                        if (!SourceResolver.worthSwapping(stream.format, currentFormatForNotice(mediaId))) continue
+                        val currentTier = currentTierFor(mediaId)
+                        val proof = HqAudioVerify.verify(this@PlaybackService, mediaId, target, stream) ?: continue
+                        val live = this@PlaybackService.player?.currentMediaItem
+                        if (live?.mediaId != mediaId || live.localConfiguration?.uri != uri || OriginalVersion.isPinned(mediaId) || manualUpgradeFor == mediaId) break
+                        if (SourceRegistry.activeForPlayback().none { it.configId == stream.sourceConfigId }) continue
+                        if (com.music.bitchord.ko.KoQualityUpgrade.refusesDowngrade(mediaId, target.title, currentFormatForNotice(mediaId), stream.format)) continue
+                        applyAutomaticUpgrade(mediaId, uri, stream, requested, currentTier, proof)
+                        break
+                    }
+                    return@launch
+                }
                 // The runtime the decoder reports is the only measured evidence
                 // about what is playing, and everything downstream weighs
                 // candidates against it — so it is worth a short wait rather than
@@ -8282,10 +8311,15 @@ class PlaybackService : MediaLibraryService() {
                 val koRaceProofs = java.util.Collections.synchronizedMap(
                     java.util.IdentityHashMap<SourceStream, HqVerificationStore.Verified>(),
                 )
+                val koWaitingForWords = mutableListOf<Pair<TrackMatcher.Target, SourceStream>>() // [KO] quality proof
                 val better = withContext(Dispatchers.IO) {
                     QualityUpgrade.lookAgain(mediaId, playingSeconds, upgradeReport) { target, stream ->
-                        HqAudioVerify.verify(this@PlaybackService, mediaId, target, stream)
-                            ?.also { koRaceProofs[stream] = it } != null
+                        val outcome = HqAudioVerify.verifyOutcome(this@PlaybackService, mediaId, target, stream)
+                        upgradeReport.noteUpgradeProof(outcome)
+                        if (outcome is HqAudioVerify.Outcome.Unavailable && outcome.waitingForYouTubeWords) {
+                            koWaitingForWords += target to stream
+                        }
+                        (outcome as? HqAudioVerify.Outcome.Verified)?.let { koRaceProofs[stream] = it.value } != null
                     }
                 }
                 // Search and proof are measured apart by lookAgain; the outer
@@ -8295,7 +8329,12 @@ class PlaybackService : MediaLibraryService() {
                 var searchVerifyMs = upgradeReport.verifyMs
                 var attemptStarted = upgradeStarted
                 if (better == null) {
-                    TrackLog.d("BitChord", "upgrade search for $mediaId: no better copy on any source", about = mediaId)
+                    if (koWaitingForWords.isNotEmpty() && this@PlaybackService.player?.currentMediaItem?.mediaId == mediaId) {
+                        waitForUpgradeWords(mediaId, uri, koWaitingForWords) // [KO] quality proof
+                        TrackLog.d("BitChord", "upgrade search for $mediaId: waiting for YouTube words", about = mediaId)
+                    } else {
+                        TrackLog.d("BitChord", "upgrade search for $mediaId: no better copy on any source", about = mediaId)
+                    }
                     TrackLog.d(
                         "BitChord",
                         "upgrade timing: search=${searchMs}ms verify=${searchVerifyMs}ms " +
@@ -8329,9 +8368,8 @@ class PlaybackService : MediaLibraryService() {
                             "source=${better.sourceConfigId ?: "?"}",
                         about = mediaId,
                     )
-                    var targetTitle: String? = null
-                    var verified: HqVerificationStore.Verified? = null
-                    uri?.let { SourceResolver.targetIn(it) }?.let { target ->
+                    if (uri != null) {
+                        val target = SourceResolver.targetIn(uri)
                         val currentTier = currentTierFor(mediaId)
                         if (com.music.bitchord.ko.KoQualityUpgrade.refusesDowngrade(mediaId, target.title, currentFormatForNotice(mediaId), better.format)) { QualityUpgrade.forget(mediaId = mediaId); return@launch } // [KO] HQ-DOWN
                         // Only a lossless answer is used here: [swapLosslessMidSong]
@@ -8354,27 +8392,11 @@ class PlaybackService : MediaLibraryService() {
                             null
                         }
                         if (answer != null) {
-                            logHqTier(mediaId, target.title, better, currentTier)
-                            SourceResolver.rememberOriginal(target, better)
-                            targetTitle = target.title
-                            verified = answer
-                        }
-                    }
-                    val parkedBefore = QualityUpgrade.forced[mediaId] // [KO] swap missed 1: who filled the slot, before the forget empties it
-                    QualityUpgrade.forget(mediaId)
-                    if (verified != null && targetTitle != null && uri != null &&
-                        com.music.bitchord.ko.KoQualityUpgrade.automaticSwapTakes(better.format) // [KO] hq-tier
-                    ) {
-                        if (swapLosslessMidSong(mediaId, uri, better, targetTitle, verified, parkedBefore)) {
+                            applyAutomaticUpgrade(mediaId, uri, better, target, currentTier, answer)
                             return@launch
                         }
-                        koRelookAfterFailedSwap(mediaId) // [KO] hq-tier
-                        prefetchLosslessForNextPlay(mediaId, uri, better, targetTitle)
-                        return@launch
                     }
-                    if (targetTitle != null) {
-                        prefetchLosslessForNextPlay(mediaId, uri, better, targetTitle)
-                    }
+                    QualityUpgrade.forget(mediaId)
                     TrackLog.d(
                         "BitChord",
                         "upgrade found for $mediaId: nothing kept for the next play; no mid-song swap",
@@ -8492,6 +8514,39 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         return true
+    }
+
+    private fun waitForUpgradeWords(mediaId: String, uri: Uri?, proofs: List<Pair<TrackMatcher.Target, SourceStream>>) {
+        upgradeWordsWait?.cancel()
+        val check = upgradeJob
+        upgradeWordsWait = scope.launch(TrackLog.about(mediaId)) {
+            SongHearing.youtubeWordsReady.await(mediaId) { SongHearing.keptYouTubeWords(this@PlaybackService, mediaId) != null }
+            check?.join()
+            upgradeJob?.join()
+            val live = player ?: return@launch
+            val item = live.currentMediaItem ?: return@launch
+            if (item.mediaId != mediaId || item.localConfiguration?.uri != uri || manualUpgradeFor == mediaId) return@launch
+            lookForBetterCopy(live, proofs)
+        }
+    }
+
+    private suspend fun applyAutomaticUpgrade(
+        mediaId: String,
+        uri: Uri,
+        stream: SourceStream,
+        target: TrackMatcher.Target,
+        currentTier: HqTier,
+        verified: HqVerificationStore.Verified,
+    ) {
+        logHqTier(mediaId, target.title, stream, currentTier)
+        SourceResolver.rememberOriginal(target, stream)
+        val parkedBefore = QualityUpgrade.forced[mediaId] // [KO] swap missed 1
+        QualityUpgrade.forget(mediaId)
+        if (com.music.bitchord.ko.KoQualityUpgrade.automaticSwapTakes(stream.format)) {
+            if (swapLosslessMidSong(mediaId, uri, stream, target.title, verified, parkedBefore)) return
+            koRelookAfterFailedSwap(mediaId) // [KO] hq-tier
+        }
+        prefetchLosslessForNextPlay(mediaId, uri, stream, target.title)
     }
 
     /**

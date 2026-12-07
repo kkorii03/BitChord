@@ -292,7 +292,7 @@ object QualityUpgrade {
     internal fun refusalOf(hasStream: Boolean, musicVideo: Boolean, canSubstitute: Boolean): Refusal =
         KoQualityUpgrade.refusalOf(hasStream, musicVideo, canSubstitute) // [KO] quality-refusal
 
-    fun couldStillUpgrade(mediaId: String, uri: Uri?): Boolean {
+    fun couldStillUpgrade(mediaId: String, uri: Uri?, resumingProof: Boolean = false): Boolean {
         if (uri == null || uri.getQueryParameter("v") == null ||
             uri.getQueryParameter("m") == "1"
         ) return false
@@ -301,8 +301,9 @@ object QualityUpgrade {
         // saying "this is the copy that was chosen" is the very thing being
         // overruled — see [askByHand].
         if (mediaId !in handAsked && uri.getQueryParameter(MARKER) != null) return false
-        if (mediaId in asked || mediaId in refused || pending.containsKey(mediaId)) return false
-        if (KoQualityUpgrade.suppressesRetry(mediaId)) return false // [KO] quality-retry
+        if (mediaId in refused || pending.containsKey(mediaId)) return false
+        // A retained candidate still owes its proof even after its catalogue walk closed.
+        if (!resumingProof && (mediaId in asked || KoQualityUpgrade.suppressesRetry(mediaId))) return false // [KO] quality-retry
         // Direct Source Stream never swaps an addon's answer on its own. A track
         // it had to start on YouTube is still looked for, as it is with the
         // setting off. Asking by hand always works: that is the listener

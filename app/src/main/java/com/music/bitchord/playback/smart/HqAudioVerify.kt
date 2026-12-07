@@ -18,6 +18,7 @@ import com.music.bitchord.ko.KoUnverifiedRows
 import com.music.bitchord.ko.KoVerifiedHead
 import com.music.bitchord.ko.KoVersionGuard
 import com.music.bitchord.ko.KoVerifyHeadUse
+import com.music.bitchord.ko.isTimeoutFailure
 import com.music.bitchord.data.lyrics.ChromaAlignment
 import com.music.bitchord.data.lyrics.Deepgram
 import com.music.bitchord.data.lyrics.GroqWhisper
@@ -263,7 +264,11 @@ object HqAudioVerify {
          * says nothing about the candidate and may succeed on the next event;
          * only a permanent refusal settles a pending 429 retry.
          */
-        data class Unavailable(val transient: Boolean = false) : Outcome
+        data class Unavailable(
+            val transient: Boolean = false,
+            val waitingForYouTubeWords: Boolean = false,
+            val downloadTimedOut: Boolean = false,
+        ) : Outcome
     }
 
     private sealed interface Reference {
@@ -400,6 +405,7 @@ object HqAudioVerify {
         data class RateLimited(val host: String?, val restMs: Long) : CandidateFetch
         data object Abandoned : CandidateFetch
         data object Failed : CandidateFetch
+        data object TimedOut : CandidateFetch
     }
 
     /**
@@ -661,7 +667,7 @@ object HqAudioVerify {
                                     "words check waits for the YouTube copy's words",
                                 youtubeId,
                             )
-                            return@coroutineScope Outcome.Unavailable(transient = true)
+                            return@coroutineScope Outcome.Unavailable(transient = true, waitingForYouTubeWords = true)
                         }
                     } else {
                         // Unasked hearings stay Groq's: Deepgram may sit on a request for a
@@ -724,9 +730,9 @@ object HqAudioVerify {
                         CandidateFetch.Abandoned -> {
                             return@coroutineScope Outcome.Abandoned
                         }
-                        CandidateFetch.Failed -> {
+                        CandidateFetch.Failed, CandidateFetch.TimedOut -> {
                             logVerdict(target.title, sourceName, 0, 0L, accepted = false, about = youtubeId, measured = false, why = "fetch-failed")
-                            return@coroutineScope Outcome.Unavailable(transient = true)
+                            return@coroutineScope Outcome.Unavailable(transient = true, downloadTimedOut = fetched == CandidateFetch.TimedOut)
                         }
                     }
                     // A head that stops short of the window while the reference
@@ -2202,7 +2208,7 @@ object HqAudioVerify {
                 HqHostTracker.noteFailure(HqHostTracker.hostOf(stream.url))
                 TrackLog.w(TAG, "decode: hq-verify failed at=download ${e.message}")
             }
-            CandidateFetch.Failed
+            if (e.isTimeoutFailure()) CandidateFetch.TimedOut else CandidateFetch.Failed
         } finally {
             runCatching { file.delete() }
         }

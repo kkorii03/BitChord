@@ -2,6 +2,7 @@ package com.music.bitchord.ko
 
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.sources.SourceResolver
+import com.music.bitchord.playback.smart.HqAudioVerify
 
 /**
  * What every source in one walk answered, so a caller can tell
@@ -62,6 +63,13 @@ open class KoSearchReport {
     fun markEndedEarly() {
         synchronized(entries) { openOtherwise = true }
         allConclusive = false
+    }
+
+    internal fun noteUpgradeProof(outcome: HqAudioVerify.Outcome) {
+        if (outcome is HqAudioVerify.Outcome.Unavailable && outcome.downloadTimedOut) {
+            synchronized(entries) { openOtherwise = true }
+            allConclusive = false
+        }
     }
 
     /**

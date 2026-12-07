@@ -8,6 +8,7 @@ import com.music.bitchord.data.lyrics.GroqWhisper
 import com.music.bitchord.data.lyrics.LyricsWordAlign
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
+import com.music.bitchord.ko.KoYouTubeWordsReady
 import com.music.bitchord.ko.downloads.KoDownloadRecords
 import com.music.bitchord.playback.AudioCache
 import java.io.File
@@ -90,6 +91,7 @@ internal object SongHearing {
     internal val requests = Semaphore(3)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val youtubeWordsReady = KoYouTubeWordsReady() // [KO] quality proof
     private class Flight(val untilSeconds: Double, val answer: Deferred<Heard?>)
 
     private val inFlight = ConcurrentHashMap<String, Flight>()
@@ -890,6 +892,7 @@ internal object SongHearing {
             prune(app)
             // The save is the event: a refit on these words need not wait for the next playback.
             if (changed) LyricsTiming.wordsKept(videoId, new.rough)
+            if (changed && new.recording.startsWith(STREAM_PREFIX) && new.words.isNotEmpty() && LyricsTiming.clockFromKey(new.clock) == LyricsTiming.Clock.YouTube) scope.launch { youtubeWordsReady.kept(videoId) } // [KO] quality proof
         }.onFailure { TrackLog.w(TAG, "song-hear: not kept: ${it.message}", videoId) }
     }
 
