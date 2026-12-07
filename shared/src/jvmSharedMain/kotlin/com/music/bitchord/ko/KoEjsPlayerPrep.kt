@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
+import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -25,13 +26,30 @@ import java.util.concurrent.TimeUnit
  */
 class KoPlayerUrlTap(
     private val inner: YtConfigParser,
-    private val seen: (String) -> Unit,
+    private val onConfig: (PlayerConfig) -> PlayerConfig,
 ) : YtConfigParser {
     override suspend fun fetchConfig(videoId: String, useLoginCookies: Boolean): PlayerConfig =
-        inner.fetchConfig(videoId, useLoginCookies).also { seen(it.playerUrl) }
+        onConfig(inner.fetchConfig(videoId, useLoginCookies))
 
     override suspend fun fetchEmbeddedConfig(videoId: String, useLoginCookies: Boolean): PlayerConfig =
-        inner.fetchEmbeddedConfig(videoId, useLoginCookies).also { seen(it.playerUrl) }
+        onConfig(inner.fetchEmbeddedConfig(videoId, useLoginCookies))
+}
+
+/** Small negative-cache files alongside the library's positive player cache. */
+internal class KoEjsFailureCache(private val dir: File) {
+    private fun marker(url: String): File? = PLAYER_ID.find(url)?.groupValues?.get(1)?.let {
+        File(dir, "${KoEjsPlayerPrep.sha1(it)}.failed")
+    }
+
+    fun failed(url: String): Boolean = marker(url)?.isFile == true
+
+    fun remember(url: String) {
+        runCatching { marker(url)?.createNewFile() }
+    }
+
+    private companion object {
+        val PLAYER_ID = Regex("/s/player/([A-Za-z0-9_-]+)/")
+    }
 }
 
 /**
@@ -56,13 +74,14 @@ class KoPlayerUrlTap(
  * was already tried is not tried again (no repeated CPU burn on a player EJS
  * cannot handle). Nothing here runs on a timer; it only runs on a miss.
  */
-class KoEjsPlayerPrep(
+class KoEjsPlayerPrep internal constructor(
     private val bundleHash: () -> String?,
     private val download: suspend (playerUrl: String) -> String?,
     private val preprocess: suspend (playerJs: String) -> String?,
     private val store: (key: String, value: String) -> Unit,
     private val scope: CoroutineScope,
     private val waitMs: Long = WAIT_MS,
+    private val failures: KoEjsFailureCache? = null,
 ) {
     private val lock = Any()
     private val seenUrls = ArrayDeque<String>()
@@ -90,6 +109,7 @@ class KoEjsPlayerPrep(
                 if (key in tried) return null
                 val hash = bundleHash() ?: return null
                 val url = seenUrls.firstOrNull { sha1("$it:$hash") == key } ?: return null
+                if (failures?.failed(url) == true) return null
                 tried += key
                 scope.async { make(key, url) }.also { deferred ->
                     running[key] = deferred
@@ -110,8 +130,16 @@ class KoEjsPlayerPrep(
                 TrackLog.w(TAG, "EJS player prep: no player JS for ${playerId(url)}")
                 return null
             }
-            val out = preprocess(js)?.takeIf { it.isNotBlank() && it.length <= MAX_PLAYER_JS_LENGTH }
+            val out = try {
+                preprocess(js)?.takeIf { it.isNotBlank() && it.length <= MAX_PLAYER_JS_LENGTH }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures?.remember(url)
+                throw e
+            }
             if (out == null) {
+                failures?.remember(url)
                 TrackLog.w(TAG, "EJS player prep failed player=${playerId(url)} elapsed=${MonotonicClock.nowMs() - start}ms")
                 return null
             }
@@ -192,10 +220,11 @@ class KoEjsPlayerPrep(
          * JS fetched once, and [runEjs] doing the QuickJS work (the app's, since
          * QuickJS is an Android dependency).
          */
-        fun create(
+        internal fun create(
             runEjs: suspend (playerJs: String, lib: String, core: String) -> String?,
             store: (key: String, value: String) -> Unit,
             scope: CoroutineScope,
+            failures: KoEjsFailureCache,
         ): KoEjsPlayerPrep {
             val bundleHash by lazy { classpathBundle()?.hash }
             return KoEjsPlayerPrep(
@@ -204,6 +233,7 @@ class KoEjsPlayerPrep(
                 preprocess = { js -> classpathBundle()?.let { runEjs(js, it.lib, it.core) } },
                 store = store,
                 scope = scope,
+                failures = failures,
             )
         }
 

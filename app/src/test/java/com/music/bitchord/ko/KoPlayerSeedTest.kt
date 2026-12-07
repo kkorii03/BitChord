@@ -104,7 +104,7 @@ class KoPlayerSeedTest {
     @Test
     fun `the player's cache open lays the head in and its close checks the length`() {
         val cache = source("src/main/java/com/music/bitchord/playback/AudioCache.kt")
-        val factory = cache.substringAfter("private fun cacheFactory(upstream: DataSource.Factory)")
+        val factory = cache.substringAfter("private fun cacheFactory(upstream: DataSource.Factory,")
             .substringBefore("private fun readAheadCacheFactory(")
         val open = factory.substringAfter("override fun open(dataSpec: DataSpec): Long {").substringBefore("override fun read(")
         assertTrue("the open lays in the head", "koLossless.seedForPlayer(dataSpec.uri)" in open)

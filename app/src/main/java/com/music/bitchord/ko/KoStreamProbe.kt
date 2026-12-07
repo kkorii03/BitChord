@@ -90,6 +90,7 @@ internal object KoStreamProbe {
      *   see [AudioCache.invalidateAddonRendition].
      */
     suspend fun servesBytes(stream: SourceStream, mediaId: String? = null): Boolean = withContext(Dispatchers.IO) {
+        if (KoMuzo.isGone(stream)) return@withContext false
         val url = stream.url
         val request = Request.Builder()
             .url(url)
@@ -99,6 +100,7 @@ internal object KoStreamProbe {
         try {
             client.newCall(request).execute().use { response ->
                 if (StreamRefusalRecovery.isRefusal(response.code)) {
+                    if (response.code == 410) KoMuzo.onCdnRefused(stream, 410)
                     refused(url, response.code, response.headers.toMultimap())
                     return@withContext false
                 }

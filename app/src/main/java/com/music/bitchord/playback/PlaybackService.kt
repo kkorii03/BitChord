@@ -1055,6 +1055,7 @@ class PlaybackService : MediaLibraryService() {
      * which is the safe direction for a queue.
      */
     private var audibleMediaId: String? = null
+    @Volatile private var audibleStreamId: String? = null
 
     /**
      * How many tracks in a row have been skipped for a plain playback error,
@@ -1563,6 +1564,7 @@ class PlaybackService : MediaLibraryService() {
                 // from here is a failure mid-song. Also the one thing that can
                 // say the queue is not simply unplayable end to end.
                 audibleMediaId = exoPlayer.currentMediaItem?.mediaId
+                audibleStreamId = exoPlayer.currentMediaItem?.let { it.localConfiguration?.uri?.getQueryParameter("v") ?: it.mediaId }
                 consecutiveErrorSkips = 0
                 consecutiveVerdictSkips = 0
                 // Sound is out, so the rows after this one can be prepared
@@ -2515,6 +2517,7 @@ class PlaybackService : MediaLibraryService() {
             QualityUpgrade.forcedStream(dataSpec.uri)
                 ?.takeUnless { muzoBarredRow && com.music.bitchord.ko.KoMuzo.isMuzo(it) }
                 ?.let { upgraded ->
+                if (com.music.bitchord.ko.KoMuzo.isGone(upgraded)) throw com.music.bitchord.ko.KoMuzo.goneResponse(dataSpec)
                 // An audition opens this same stream before a note of the one
                 // playing has been touched — see [auditionUpgrade] — so what it
                 // is about to be handed describes a swap that has not happened
@@ -2628,6 +2631,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (serving != null && com.music.bitchord.ko.KoCachedPrefixStart.refusesSplice(videoId, QualityUpgrade.cacheTag(dataSpec.uri) != null || dataSpec.uri.getQueryParameter(AudioCache.WATCH_READ_PARAM) != null)) throw java.io.IOException("cold-prefix: $videoId moved onto the addon's own rendition; its YouTube entry is not continued by it") // [KO] fix1119 F1
             if (serving != null) {
+                if (com.music.bitchord.ko.KoMuzo.isGone(serving)) throw com.music.bitchord.ko.KoMuzo.goneResponse(dataSpec)
                 // What the stream claims to be, restated on every open rather
                 // than only on the one that chose it.
                 //
@@ -2837,7 +2841,7 @@ class PlaybackService : MediaLibraryService() {
         // DsdExtractorsFactory: the stock extractors plus DSF/DFF, which Media3
         // cannot open at all. A DSD file leaves the extractor as float PCM.
         mediaSourceFactory = DefaultMediaSourceFactory(
-            MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory)),
+            MusicOnlyPlayback.holdingFactory(AudioCache.playbackFactory(defaultDataSourceFactory, ::awaitingFirstSound)),
             DsdExtractorsFactory(),
         )
             .setLoadErrorHandlingPolicy(PermanentAwareLoadErrorPolicy())
@@ -6665,6 +6669,7 @@ class PlaybackService : MediaLibraryService() {
             // sounding since before it was current — so without this a blended
             // advance would leave every track looking like it never started.
             audibleMediaId = mediaItem?.mediaId
+            audibleStreamId = mediaItem?.let { it.localConfiguration?.uri?.getQueryParameter("v") ?: it.mediaId }
             consecutiveErrorSkips = 0
             consecutiveVerdictSkips = 0
             // The crossfaded track never reports playing, so its look-ahead
@@ -10074,25 +10079,30 @@ class PlaybackService : MediaLibraryService() {
      * [replayAsManifest] re-prepares it with the type declared, which is a
      * short cut before the first note rather than a YouTube start and a seam.
      */
+    private fun awaitingFirstSound(videoId: String): Boolean =
+        DirectSourceGate.isPlaying(videoId) && audibleStreamId != videoId
+
     private suspend fun resolveDirect(videoId: String, target: TrackMatcher.Target): Resolved {
         // [KO] first-audio: the YouTube walk runs beside the addon lookup, not
         // after it. The addon still wins if it answers within its window; if it
         // does not, the URL is already in hand instead of costing another
         // client walk of silence.
+        val currentTrack = DirectSourceGate.isPlaying(videoId)
+        val startingSilent = awaitingFirstSound(videoId)
+        fun silentStart() = startingSilent && awaitingFirstSound(videoId)
         val fallback = scope.async(Dispatchers.IO + TrackLog.about(videoId)) {
-            runCatching { StreamResolver.resolve(videoId) }
+            runCatching { StreamResolver.resolve(videoId, canRetryFailure = ::silentStart) }
         }
         // [KO] first-audio: a track that is already playing does not sit out
         // the addon window. Its YouTube walk is running beside the lookup, so
         // whichever can serve a note first wins; a losing addon is handed to
         // the second look below.
-        val currentTrack = DirectSourceGate.isPlaying(videoId)
         var direct: SourceStream? = null
         if (currentTrack) {
             try {
                 val first = runCatching {
                     DirectSourceGate.startLookup(videoId, target)
-                        ?.let { DirectSourceGate.firstAnswer(it, fallback, videoId) }
+                        ?.let { DirectSourceGate.firstAnswer(it, fallback, videoId, waitForAddonOnFailure = { !silentStart() }) }
                 }
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
@@ -10139,7 +10149,7 @@ class PlaybackService : MediaLibraryService() {
             }
             // YouTube cannot serve it, so a lookup still running is all that
             // is left, and there is nothing playing for it to swap into.
-            return Resolved.Module(running?.let { DirectSourceGate.lastResort(videoId, it) } ?: throw e) // [KO] direct-deadline
+            return Resolved.Module(running?.let { DirectSourceGate.lastResort(videoId, it, wait = !silentStart()) } ?: throw e) // [KO] direct-deadline
         }
         DirectSourceGate.startedOnYouTube(videoId, target)
         return Resolved.YouTube(url)

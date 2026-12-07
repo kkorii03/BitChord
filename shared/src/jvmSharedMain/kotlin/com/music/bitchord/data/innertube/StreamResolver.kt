@@ -302,7 +302,29 @@ object StreamResolver {
      * starting a track, and ExoPlayer asks again for every re-open: each seek
      * outside the buffer, and each range the cache fills in.
      */
-    suspend fun resolve(videoId: String): String {
+    suspend fun resolve(videoId: String, canRetryFailure: () -> Boolean = { false }): String =
+        retryStartWalk(canRetryFailure) { resolveOnce(videoId) }
+
+    /** One retry. A session replacement cancels the walk, not the caller. */
+    suspend fun <T> retryStartWalk(
+        canRetryFailure: () -> Boolean = { false },
+        walk: suspend () -> T,
+    ): T {
+        try {
+            return walk()
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            val retry = when (e) {
+                is CancellationException -> e.message == "InnerTube session changed"
+                is PermanentlyUnplayableException -> !e.verdictFinal && canRetryFailure()
+                else -> canRetryFailure()
+            }
+            if (!retry) throw e
+        }
+        return walk()
+    }
+
+    private suspend fun resolveOnce(videoId: String): String {
         init
         // The first playback request is the event that pays the cold warm-up.
         InnerTubeXResolver.ensureWarm()
@@ -599,10 +621,17 @@ object StreamResolver {
             // growing: it plays the few seconds that exist and then ends. Live is
             // played from its HLS playlist (upstream 81369066f); only live URLs
             // pay for the lookup. [KO] live-hls
-            val stream = com.music.bitchord.ko.KoResolveOom.failSoft(videoId) { // [KO] oom3: an OOM fails the walk as an IOException
-                resolveUncached(videoId).let { found ->
-                    if (isLiveUrl(found.url)) liveHlsStream(videoId) ?: found else found
+            val stream = try {
+                com.music.bitchord.ko.KoResolveOom.failSoft(videoId) { // [KO] oom3: an OOM fails the walk as an IOException
+                    resolveUncached(videoId).let { found ->
+                        if (isLiveUrl(found.url)) liveHlsStream(videoId) ?: found else found
+                    }
                 }
+            } catch (e: Exception) {
+                // Remove this failed flight before any waiter can retry it.
+                val failed = currentCoroutineContext()[Job]
+                inFlight.computeIfPresent(videoId) { _, running -> running.takeUnless { it === failed } }
+                throw e
             }
             // Whether ALL was still in force when the URL was actually
             // obtained. A proxy outage that begins mid-walk sends the failsafe
@@ -1910,6 +1939,36 @@ object StreamResolver {
         // for every track. InnerTubeX already walks its own catalog, but
         // excluding the profile by name when it is known saves the dead ask.
         if (MusicGateFallback.isActive() || com.music.bitchord.data.net.YouTubeProxy.config.usable) skip += "WEB_REMIX"
+        // The proxy's ordinary catalog can enter a cipher-heavy client before Creator.
+        // Give the known working client one bounded ask, with the same byte probe.
+        val creator = creatorFirstManifest(
+            viaProxy, !Innertube.cookie.isNullOrBlank(), !uploaded && escalateToUpload,
+            preferredManifest, skip + InnerTubeXResolver.excludedFor(videoId),
+        )
+        if (creator != null) {
+            val deadline = MonotonicClock.nowMs() + CREATOR_FIRST_MS
+            val found = withTimeoutOrNull(CREATOR_FIRST_MS) {
+                try {
+                    InnerTubeXResolver.extract(
+                        videoId, maxKbps, skip, requireM4a, preferredClientId = creator, viaProxy = true, creatorFirst = true,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // This single client cannot settle a catalog or proxy verdict.
+                }
+            }
+            if (found != null) {
+                // This shortened probe cannot settle proxy health or the normal profile's verdict.
+                val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url, viaProxy, deadline) }
+                if (verdict == Probe.OK) {
+                    currentCoroutineContext().ensureActive()
+                    TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+                    onServed(ResolutionOrder.itx(creator), "InnerTubeX ${found.profileId}")
+                    return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+                }
+            }
+        }
         // Ask the remembered winner on its own first — see [ResolutionOrder].
         // The override makes InnerTubeX use that one client instead of walking
         // its catalog from the top, so the profile that answered last time is
@@ -2250,7 +2309,18 @@ object StreamResolver {
         return minted ?: PlayerClient.forStreamUrl(url).mediaHeaders()
     }
 
+    private const val CREATOR_FIRST_MS = 5_000L
     private const val INNERTUBEX_ATTEMPTS = 3
+
+    internal fun creatorFirstManifest(
+        viaProxy: Boolean,
+        signedIn: Boolean,
+        ordinaryAudio: Boolean,
+        preferred: String?,
+        excluded: Set<String>,
+    ): String? = "WEB_CREATOR".takeIf {
+        viaProxy && signedIn && ordinaryAudio && preferred == null && !InnerTubeXResolver.isExcluded(it, excluded)
+    }
 
     /** Logs how long [block] took, whatever it returns — a timing probe, not a control flow change. */
     private suspend inline fun <T> timed(label: String, block: suspend () -> T): T {
@@ -2862,7 +2932,7 @@ object StreamResolver {
      * [PlayerClient.forStreamUrl] — so this tests the request that matters
      * rather than a more favourable version of it.
      */
-    private fun probe(url: String, viaProxy: Boolean = false): Probe {
+    private fun probe(url: String, viaProxy: Boolean = false, deadlineMs: Long? = null): Probe {
         val length = url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
         val start = if (length != null && length > AUTH_BOUNDARY_BYTES + PROBE_READ_BYTES) AUTH_BOUNDARY_BYTES else 0L
         // A host with no range cap of its own reports Long.MAX_VALUE, which
@@ -2889,8 +2959,10 @@ object StreamResolver {
         // connection itself. So the same URL is asked once more; a timeout
         // is not, since a stall is the very failure this probe looks for.
         for (attempt in 1..PROBE_TRANSPORT_ATTEMPTS) {
+            val remainingMs = deadlineMs?.minus(MonotonicClock.nowMs()) ?: Long.MAX_VALUE
+            if (remainingMs <= 0L) return Probe.UNREACHABLE
             try {
-                return probeOnce(request, range, url, sentHeaders, viaProxy)
+                return probeOnce(request, range, url, sentHeaders, viaProxy, remainingMs)
             } catch (e: InterruptedIOException) {
                 TrackLog.w(TAG, "probe failed: ${e.message}")
                 return Probe.UNREACHABLE
@@ -2915,7 +2987,10 @@ object StreamResolver {
         url: String,
         sentHeaders: Map<String, String>,
         viaProxy: Boolean,
-    ): Probe = (if (viaProxy) proxyProber else prober).newCall(request).execute().use { response ->
+        remainingMs: Long,
+    ): Probe = (if (viaProxy) proxyProber else prober).newCall(request).apply {
+        if (remainingMs < TimeUnit.SECONDS.toMillis(PROBE_TIMEOUT_SECONDS)) timeout().timeout(remainingMs, TimeUnit.MILLISECONDS)
+    }.execute().use { response ->
         val contentType = response.header("Content-Type")
         val verdict = when {
             response.code in REFUSAL_CODES -> Probe.REFUSED

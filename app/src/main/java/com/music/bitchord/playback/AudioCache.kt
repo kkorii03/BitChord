@@ -1644,10 +1644,10 @@ object AudioCache {
      * through, and anything already there is served without a request.
      * Local file and content URIs bypass disk caching to prevent redundant writes.
      */
-    fun playbackFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
+    fun playbackFactory(upstream: DataSource.Factory, awaitingFirstSound: (String) -> Boolean = { false }): DataSource.Factory = DataSource.Factory {
         // [KO] reader-lock
         KoCachingDataSource( // [KO] reader-lock
-            cacheDs = cacheFactory(upstream).createDataSource(),
+            cacheDs = cacheFactory(upstream, awaitingFirstSound).createDataSource(),
             upstreamDs = upstream.createDataSource(),
             cacheKeyOf = ::cacheKeyOf,
             notePlayedBytes = ::notePlayedBytes,
@@ -1679,7 +1679,7 @@ object AudioCache {
      * Runs on the loader thread, which the resolver blocks in exactly the same
      * way on a direct-mode miss.
      */
-    private fun settleDirectEntry(uri: Uri, position: Long = 0L) {
+    private fun settleDirectEntry(uri: Uri, position: Long, awaitingFirstSound: (String) -> Boolean) {
         if (uri.scheme != "bitchord" || uri.authority != "watch") return
         val videoId = uri.getQueryParameter("v") ?: return
         // A rendition of its own (an upgrade, a revert), the watch's capped
@@ -1702,6 +1702,8 @@ object AudioCache {
                 // The same hold the resolver applies, so a track prepared early
                 // for a gapless start is not searched for before its window.
                 DirectSourceGate.awaitOpen(videoId)
+                val current = awaitingFirstSound(videoId)
+                fun silentStart() = current && awaitingFirstSound(videoId)
                 // A substitution that already broke this track is refused for the
                 // rest of this play — [StreamChoice.refuseSubstitutes] — so the
                 // resolver will not take an addon's copy of it. Searching the
@@ -1709,7 +1711,7 @@ object AudioCache {
                 // answer is already thrown away, and pinning one would hand the
                 // resolver the very stream that was just refused. The YouTube
                 // half below is still worth doing.
-                val settle = com.music.bitchord.ko.KoFirstSound.settleDirect(videoId, SourceResolver.targetIn(uri), StreamChoice.substitutesRefused(videoId)) // [KO] first-sound
+                val settle = com.music.bitchord.ko.KoFirstSound.settleDirect(videoId, SourceResolver.targetIn(uri), StreamChoice.substitutesRefused(videoId), ::silentStart) // [KO] first-sound
                 val addon = settle.addon
                 // Read-ahead may have settled it while this waited.
                 if (StreamChoice.of(videoId) != null) return@runBlocking
@@ -1724,7 +1726,11 @@ object AudioCache {
                     }
                 }
                 settle.youTube.await() // [KO] first-sound: walked beside the lookup
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    .onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        // With no cached bytes to play, another resolve in this open would repeat both walks.
+                        if (silentStart() && cache.getCachedLength(key, position, 1) <= 0) throw it
+                    }
                     .getOrNull()
                     ?.let { url ->
                         StreamChoice.remember(
@@ -1748,7 +1754,7 @@ object AudioCache {
             .onFailure { TrackLog.d(TAG, "cache entry $key still in use: ${it.message}", about = videoId) }
     }
 
-    private fun cacheFactory(upstream: DataSource.Factory): DataSource.Factory = DataSource.Factory {
+    private fun cacheFactory(upstream: DataSource.Factory, awaitingFirstSound: (String) -> Boolean): DataSource.Factory = DataSource.Factory {
         val inner = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(upstream)
@@ -1765,7 +1771,7 @@ object AudioCache {
                 inner.addTransferListener(transferListener)
 
             override fun open(dataSpec: DataSpec): Long {
-                settleDirectEntry(dataSpec.uri, dataSpec.position) // [KO] cold2: where the read starts
+                settleDirectEntry(dataSpec.uri, dataSpec.position, awaitingFirstSound) // [KO] cold2: where the read starts
                 yieldAnalysisHeadToPlayback(cacheKeyOf(dataSpec.uri), dataSpec.uri.getQueryParameter("v"))
                 koOpened = dataSpec.uri; koLossless.seedForPlayer(dataSpec.uri) // [KO] dupdl: the verify head, not byte 0 again
                 return inner.open(dataSpec)

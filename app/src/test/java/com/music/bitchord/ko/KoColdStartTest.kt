@@ -197,7 +197,7 @@ class KoColdStartTest {
         assertTrue("the settle asks the cached copy first", ask in 0 until race)
         assertTrue(
             "the open passes where its read starts",
-            text.contains("settleDirectEntry(dataSpec.uri, dataSpec.position)"),
+            text.contains("settleDirectEntry(dataSpec.uri, dataSpec.position, awaitingFirstSound)"),
         )
     }
 

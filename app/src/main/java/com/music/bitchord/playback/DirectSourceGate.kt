@@ -442,11 +442,12 @@ object DirectSourceGate {
         direct: Deferred<SourceStream?>,
         fallback: Deferred<Result<String>>,
         videoId: String? = null,
+        waitForAddonOnFailure: () -> Boolean = { true },
     ): FirstAnswer? = select {
         direct.onJoin { answerOf(direct)?.let(FirstAnswer::Addon) } // [KO] gatecancel: a stopped lookup is no answer
         fallback.onAwait { result ->
             if (result.isSuccess) FirstAnswer.YouTube(result.getOrThrow())
-            else lastResort(videoId, direct)?.let(FirstAnswer::Addon)
+            else lastResort(videoId, direct, waitForAddonOnFailure())?.let(FirstAnswer::Addon)
         }
     }
 
@@ -468,8 +469,9 @@ object DirectSourceGate {
      * past it: the caller fails the start as it does when no addon has it.
      * The lookup itself runs on for the second look, as always.
      */
-    internal suspend fun lastResort(videoId: String?, work: Deferred<SourceStream?>): SourceStream? {
+    internal suspend fun lastResort(videoId: String?, work: Deferred<SourceStream?>, wait: Boolean = true): SourceStream? {
         if (work.isCompleted) return answerOf(work) // [KO] gatecancel: a stopped lookup is no answer
+        if (!wait) return null
         val now = android.os.SystemClock.elapsedRealtime()
         val started = videoId?.let { lookups[it]?.startedAtMs } ?: now
         val left = (LAST_RESORT_TIMEOUT_MS - (now - started)).coerceAtLeast(1L)

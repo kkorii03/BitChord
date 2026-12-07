@@ -351,7 +351,7 @@ class KoMuzoVideoGuardRoundTest {
     @Test
     fun `a remembered Muzo original never serves a row with the same title that is not that audio row`() {
         val atv = song(MEMO_ID, musicVideoType = ATV)
-        val muzo = KoMuzo.client!!.streamOf(MEMO_ID, "https://cdn.example/memo.flac", CONFIG, StreamRequest.Lossless)
+        val muzo = requireNotNull(KoMuzo.client!!.streamOf(MEMO_ID, "https://cdn.example/memo.flac", CONFIG, StreamRequest.Lossless))
         SourceResolver.rememberOriginal(TrackMatcher.targetOf(atv), muzo)
         assertNotNull(SourceResolver.rememberedOriginal(TrackMatcher.targetOf(atv)))
 
@@ -371,7 +371,7 @@ class KoMuzoVideoGuardRoundTest {
 
     @Test
     fun `a parked Muzo file is offered only to a queue item that is its audio row`() {
-        val muzo = KoMuzo.client!!.streamOf(MEMO_ID, "https://cdn.example/memo.flac", CONFIG, StreamRequest.Lossless)
+        val muzo = requireNotNull(KoMuzo.client!!.streamOf(MEMO_ID, "https://cdn.example/memo.flac", CONFIG, StreamRequest.Lossless))
         val addon = SourceStream(url = "https://addon.example/a.flac", format = StreamFormat("flac"), sourceConfigId = "addon")
         assertFalse(KoMuzo.servesUri(muzo, null))
         assertTrue(KoMuzo.servesUri(addon, null))

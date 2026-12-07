@@ -32,7 +32,9 @@ internal object OfflineHls {
             fun request(target: String) = Request.Builder().url(target).apply {
                 headers.forEach { (name, value) -> header(name, value) }
             }.build()
+            if (com.music.bitchord.ko.KoMuzo.isGone(url, headers)) throw DownloadHttpException(410, null, "Muzo URL retired")
             val playlist = Http.client.newCall(request(url)).execute().use { response ->
+                if (response.code == 410) com.music.bitchord.ko.KoMuzo.onGone(url, headers)
                 if (!response.isSuccessful) error("HLS playlist failed (HTTP ${response.code})")
                 response.body?.string() ?: error("Empty HLS playlist")
             }

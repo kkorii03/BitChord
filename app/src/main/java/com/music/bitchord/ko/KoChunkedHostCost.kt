@@ -175,11 +175,16 @@ internal class KoChunkedHostCost(private val upstream: DataSource) {
     fun openWithRateLimitRetry(spec: DataSpec): Long {
         var attempt = 0
         while (true) {
+            val url = spec.uri.toString()
+            if (KoMuzo.isGone(url, spec.httpRequestHeaders)) throw KoMuzo.goneResponse(spec)
             try {
                 return upstream.open(spec)
             } catch (e: Exception) {
                 val refusal = rateLimitedCause(e) ?: throw e
                 val code = refusal.responseCode
+                if (code == 410) {
+                    runBlocking { KoMuzo.onGone(url, spec.httpRequestHeaders) }
+                }
                 if (!HqRetryPolicy.isRateLimited(code) &&
                     !HqRetryPolicy.isSleepingGateway(code)
                 ) {

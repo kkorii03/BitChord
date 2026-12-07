@@ -2197,10 +2197,10 @@ object HqAudioVerify {
             // memoized.
             val refusal = (e as? DownloadRefused)?.code?.takeIf { it == 403 || it == 410 }
                 ?: (e as? FreshRetryFailed)?.code?.takeIf { it == 403 || it == 410 }
-            if (refusal != null) {
+            if (refusal != null && !(refusal == 410 && com.music.bitchord.ko.KoMuzo.isMuzo(stream))) {
                 UnmeasuredMemory.note(stream.sourceConfigId, stream.trackId, "HTTP $refusal")
             }
-            com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, (e as? DownloadRefused)?.code ?: (e as? FreshRetryFailed)?.code) // [KO] muzo
+            com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, (e as? DownloadRefused)?.code?.takeUnless { it == 410 })
             if (e !is FreshRetryFailed) {
                 // The candidate server failed this time. Recorded so the next
                 // candidate choice can prefer a host that actually answered,
@@ -2269,6 +2269,7 @@ object HqAudioVerify {
             currentCoroutineContext().ensureActive()
             HqHostTracker.noteFailure(HqHostTracker.hostOf(fresh.url))
             val secondCode = (second as? DownloadRefused)?.code
+            com.music.bitchord.ko.KoMuzo.onCdnRefused(fresh, secondCode?.takeUnless { it == 410 })
             val outcome = secondCode?.toString()
                 ?: second.message
                 ?: "failed"
@@ -2457,7 +2458,13 @@ object HqAudioVerify {
         while (true) {
             try {
                 val bytes = withCandidateHost(host) {
-                    downloadPrefix(stream, file, limit, client, decode, onHead)
+                    if (com.music.bitchord.ko.KoMuzo.isGone(stream)) throw DownloadRefused(410)
+                    try {
+                        downloadPrefix(stream, file, limit, client, decode, onHead)
+                    } catch (refused: DownloadRefused) {
+                        if (refused.code == 410) com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, 410)
+                        throw refused
+                    }
                 }
                 HqHostTracker.noteSuccess(host)
                 return DownloadFetch.Bytes(bytes)

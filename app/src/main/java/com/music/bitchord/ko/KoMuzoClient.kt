@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -85,6 +87,8 @@ internal class KoMuzoClient(
         val spentUntil: Long = 0L,
         val remaining: Int? = null,
         val remainingAt: Long = 0L,
+        val goneUrls: Map<String, Set<String>> = emptyMap(),
+        val refreshedUntil: Map<String, Long> = emptyMap(),
     )
 
     val offered: Boolean get() = key.isNotBlank()
@@ -97,6 +101,7 @@ internal class KoMuzoClient(
     private val flights = ConcurrentHashMap<String, Deferred<Result<Entry?>>>()
     /** A 5xx / timeout after its retries: a miss for this play, not remembered on disk. */
     private val transientMiss = ConcurrentHashMap<String, Long>()
+    private val issued = ConcurrentHashMap<String, MutableSet<String>>()
     /** Ids a CDN refusal already earned their one fresh lookup. */
     private val freshGranted = ConcurrentHashMap.newKeySet<String>()
     /** Ids whose fresh lookup was refused by the CDN too: not asked again this run. */
@@ -176,31 +181,63 @@ internal class KoMuzoClient(
         }
         // Only the walk that started the lookup counts its failure, as before.
         return (flight ?: mine).await().getOrElse { if (flight == null) throw it else null }
+            ?.let { synchronized(lock) { it.withoutGoneOrigins(id) } }
     }
 
     /** A stream for one origin of [id]'s file, carrying the bearer the CDN needs. */
-    fun streamOf(id: String, url: String, configId: String?, request: StreamRequest): SourceStream = SourceStream(
-        url = url,
-        format = StreamFormat(codec = "flac"),
-        headers = mapOf(AUTHORIZATION to "Bearer $key"),
-        sourceConfigId = configId,
-        trackId = id,
-        request = request,
-    )
+    fun streamOf(id: String, url: String, configId: String?, request: StreamRequest): SourceStream? = synchronized(lock) {
+        if (id in refused || isGone(id, url)) return@synchronized null
+        issued.getOrPut(url) { ConcurrentHashMap.newKeySet() }.add(id)
+        SourceStream(
+            url = url,
+            format = StreamFormat(codec = "flac"),
+            headers = mapOf(AUTHORIZATION to "Bearer $key"),
+            sourceConfigId = configId,
+            trackId = id,
+            request = request,
+        )
+    }
 
     /** Whether [headers] carry this client's bearer. */
     fun carriesKey(headers: Map<String, String>): Boolean =
         offered && headers.any { (name, value) -> name.equals(AUTHORIZATION, ignoreCase = true) && value == "Bearer $key" }
 
+    fun issuedIds(url: String): Set<String> = issued[url]?.toSet().orEmpty()
+
+    fun isGone(id: String, url: String): Boolean = synchronized(lock) {
+        snap.goneUrls[id]?.contains(urlHash(url)) == true
+    }
+
+    /** Retire the exact URL. A duplicate 410 must leave any replacement alone. */
+    suspend fun gone(id: String, url: String): Boolean = withContext(NonCancellable) {
+        ensureLoaded()
+        val changed = synchronized(lock) {
+            val blocked = snap.goneUrls[id].orEmpty()
+            val hash = urlHash(url)
+            if (hash in blocked) return@synchronized false
+            val entries = if (snap.entries[id]?.origins?.contains(url) == true) {
+                vouch(id)
+                snap.entries - id
+            } else snap.entries
+            snap = snap.copy(entries = entries, goneUrls = snap.goneUrls + (id to (blocked + hash)))
+            true
+        }
+        if (changed) persist()
+        changed
+    }
+
+    private fun urlHash(url: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(url.toByteArray()).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+
     /** The origin after [refusedUrl] in [id]'s cached answer, or null when none is left. No credit. */
     fun nextOrigin(id: String, refusedUrl: String): String? {
         val origins = synchronized(lock) { snap.entries[id] }?.origins ?: return null
         val at = origins.indexOf(refusedUrl)
-        return if (at < 0) null else origins.getOrNull(at + 1)
+        return if (at < 0) null else origins.asSequence().drop(at + 1).firstOrNull { !isGone(id, it) }
     }
 
     /**
-     * A CDN answered [code] for [id]'s file. A refusal (401/403/404/410) drops
+     * A CDN answered [code] for [id]'s file. A refusal (401/403/404) drops
      * the entry and allows one fresh lookup; a second refusal parks the id for
      * this run. True when the refusal was taken.
      */
@@ -219,7 +256,12 @@ internal class KoMuzoClient(
     }
 
     private fun cached(id: String): Entry? = synchronized(lock) {
-        snap.entries[id]?.takeIf { now() - it.at < ENTRY_TTL_MS && it.origins.isNotEmpty() }
+        snap.entries[id]?.takeIf { now() - it.at < ENTRY_TTL_MS }?.withoutGoneOrigins(id)
+    }
+
+    private fun Entry.withoutGoneOrigins(id: String): Entry? {
+        val live = origins.filterNot { isGone(id, it) }
+        return live.firstOrNull()?.let { copy(url = it, urls = live.drop(1)) }
     }
 
     /** The answers that stop a lookup before it is sent; logs why unless [quiet]. */
@@ -227,6 +269,7 @@ internal class KoMuzoClient(
         // QUOTA-4: a walk that got here before another lookup's 401 does not send again.
         if (keyRefused) return true
         val t = now()
+        if (synchronized(lock) { (snap.refreshedUntil[id] ?: 0) > t }) return true
         val missAt = synchronized(lock) { snap.misses[id] }
         if (missAt != null && t - missAt < MISS_TTL_MS) {
             if (!quiet) log("muzo: no file $id (remembered)")
@@ -256,6 +299,21 @@ internal class KoMuzoClient(
         while (true) {
             // QUOTA-4: a retry after a 5xx stops once any lookup was refused the key.
             if (keyRefused) return null
+            val reservedUntil = synchronized(lock) {
+                if (id !in snap.goneUrls) null else {
+                    val t = now()
+                    if ((snap.refreshedUntil[id] ?: 0) > t) return null
+                    nextUtcMidnight(t).also { until ->
+                        snap = snap.copy(refreshedUntil = snap.refreshedUntil + (id to until))
+                    }
+                }
+            }
+            // A URL can be retired while an ordinary lookup is backing off. Reserve before the next GET.
+            if (reservedUntil != null) {
+                if (!persist()) throw IOException("Muzo refresh reservation could not be saved")
+                if (now() >= reservedUntil) return null
+            }
+            if (keyRefused) return null
             lookups++
             val answer = try {
                 fetch.get(url, mapOf(KEY_HEADER to key))
@@ -270,14 +328,18 @@ internal class KoMuzoClient(
             if (code != null) log("muzo: lookup $id -> $code remaining=${answer?.remaining ?: "?"}")
             when {
                 code == 200 -> {
-                    val entry = parse(answer?.body)
+                    val parsed = parse(answer?.body)
+                    val entry = synchronized(lock) {
+                        parsed?.withoutGoneOrigins(id)?.also {
+                            snap = snap.copy(entries = bounded(snap.entries + (id to it)) { it.at })
+                        }
+                    }
                     if (entry == null) {
                         transientMiss[id] = now()
                         log("muzo: lookup $id answered no usable file")
                         persist()
                         return null
                     }
-                    synchronized(lock) { snap = snap.copy(entries = bounded(snap.entries + (id to entry)) { it.at }) }
                     persist()
                     return entry
                 }
@@ -300,7 +362,7 @@ internal class KoMuzoClient(
                     return null
                 }
                 code == null || code >= 500 -> {
-                    if (retry < MAX_RETRIES) {
+                    if (reservedUntil == null && retry < MAX_RETRIES) {
                         retry++
                         pause(jitterMs(retry))
                         continue
@@ -308,7 +370,7 @@ internal class KoMuzoClient(
                     transientMiss[id] = now()
                     persist()
                     // The transport fault stays the cause, so the cooldown can tell a dead network from a dead host.
-                    throw IOException("Muzo lookup failed (${code?.let { "HTTP $it" } ?: "no answer"}) after $MAX_RETRIES retries", transport.takeIf { code == null })
+                    throw IOException("Muzo lookup failed (${code?.let { "HTTP $it" } ?: "no answer"}) after $retry retries", transport.takeIf { code == null })
                 }
                 else -> {
                     transientMiss[id] = now()
@@ -364,16 +426,16 @@ internal class KoMuzoClient(
         }
     }
 
-    private suspend fun persist() {
+    private suspend fun persist(): Boolean =
         saveLock.withLock {
             val copy = synchronized(lock) { snap.pruned(now()).also { snap = it } }
-            withContext(Dispatchers.IO) { runCatching { store.save(copy) } }
+            withContext(Dispatchers.IO) { runCatching { store.save(copy) }.isSuccess }
         }
-    }
 
     private fun Snapshot.pruned(t: Long) = copy(
         entries = bounded(entries.filterValues { t - it.at < ENTRY_TTL_MS }) { it.at },
         misses = bounded(misses.filterValues { t - it < MISS_TTL_MS }) { it },
+        refreshedUntil = refreshedUntil.filterValues { it > t },
     )
 
     private fun <V> bounded(map: Map<String, V>, at: (V) -> Long): Map<String, V> =
@@ -393,7 +455,7 @@ internal class KoMuzoClient(
         const val TRANSIENT_MISS_MS = 10 * 60 * 1000L
         private const val RETRY_BASE_MS = 400L
         private const val RETRY_JITTER_MS = 800L
-        private val CDN_REFUSALS = setOf(401, 403, 404, 410)
+        private val CDN_REFUSALS = setOf(401, 403, 404)
         private val JSON = Json { ignoreUnknownKeys = true }
 
         fun nextUtcMidnight(t: Long): Long = (t / DAY_MS + 1) * DAY_MS

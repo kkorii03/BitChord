@@ -1,6 +1,7 @@
 package com.music.bitchord.data.sources
 
 import com.music.bitchord.data.Http
+import com.music.bitchord.ko.KoMuzo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -33,6 +34,7 @@ internal object StreamLengthProbe {
      * whole file's `Content-Length`; the body is closed unread.
      */
     suspend fun bytesOf(stream: SourceStream): Long? = withContext(Dispatchers.IO) {
+        if (KoMuzo.isGone(stream)) return@withContext null
         try {
             val request = Request.Builder()
                 .url(stream.url)
@@ -41,6 +43,7 @@ internal object StreamLengthProbe {
                 .get()
                 .build()
             client.newCall(request).execute().use { response ->
+                if (response.code == 410) KoMuzo.onCdnRefused(stream, 410)
                 when (response.code) {
                     206 -> response.header("Content-Range")
                         ?.substringAfterLast('/')

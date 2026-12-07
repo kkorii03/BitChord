@@ -22,6 +22,8 @@ import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.ko.KoEjsFailureCache
+import com.metrolist.innertubex.extraction.PlayerConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -41,6 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -87,6 +93,7 @@ object InnerTubeXResolver {
     private var warmStarted: Boolean = false
     private var poTokenPrewarm: (suspend (String?) -> Unit)? = null
     @Volatile private var ejsPrep: com.music.bitchord.ko.KoEjsPlayerPrep? = null // [KO] ejs-prep
+    @Volatile private var ejsFailures: KoEjsFailureCache? = null
 
     /**
      * @param filesDir where the preprocessed EJS players are kept.
@@ -103,11 +110,13 @@ object InnerTubeXResolver {
         poTokenPrewarm: (suspend (String?) -> Unit)? = null,
         ejsPreprocess: (suspend (playerJs: String, lib: String, core: String) -> String?)? = null, // [KO] ejs-prep
     ) {
-        ejsPrep = ejsPreprocess?.let { com.music.bitchord.ko.KoEjsPlayerPrep.create(it, ::writePlayer, scope) } // [KO] ejs-prep
         prefs = store
         poTokens = poTokenProvider
         this.poTokenPrewarm = poTokenPrewarm
         playerDir = File(filesDir, "innertubex_players").apply { mkdirs() }
+        val failures = KoEjsFailureCache(requireNotNull(playerDir))
+        ejsFailures = failures
+        ejsPrep = ejsPreprocess?.let { com.music.bitchord.ko.KoEjsPlayerPrep.create(it, ::writePlayer, scope, failures) }
         cacheLink = scope.launch {
             cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
         }
@@ -133,10 +142,8 @@ object InnerTubeXResolver {
     }
 
     /**
-     * Pays the cold costs before a track needs them: the player config, the EJS
-     * solver (8.7s in QuickJS when zemer-cipher lacks the player's hash), and the
-     * BotGuard WebView behind WEB_REMIX's PoToken. Measured cold, those put an
-     * age-restricted track 15-20s from first audio when paid on the play path.
+     * Prepare the session and BotGuard page. Leave watch config and cipher work
+     * to extraction so warm-up cannot hold either library lock during first play.
      */
     private fun warm(delayMs: Long) {
         synchronized(warmLock) { warmStarted = true }
@@ -155,19 +162,11 @@ object InnerTubeXResolver {
             } catch (e: Exception) {
                 TrackLog.w(TAG, "session scope warm-up failed: ${e.message}")
             }
-            val start = MonotonicClock.nowMs()
             val visitor = runCatching {
-                innerTube.cookie = Innertube.cookie
-                innerTube.visitorData = Innertube.ensureVisitorData()
-                innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
-                innerTube.visitorData
+                Innertube.ensureVisitorData()
             }.onFailure { if (it is CancellationException) throw it }
                 .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
                 .getOrNull()
-            // BotGuard page creation does not depend on the EJS/player warm-up,
-            // so it runs beside it. Sequenced after, a 3.5s warm-up left the
-            // first play to create the page itself, which is the cold-start
-            // delay this exists to remove.
             val poPrewarm = poTokenPrewarm?.let { prewarm ->
                 launch {
                     try {
@@ -179,11 +178,6 @@ object InnerTubeXResolver {
                     }
                 }
             }
-            runCatching {
-                extractor.prewarm()
-            }.onFailure { if (it is CancellationException) throw it }
-                .onFailure { TrackLog.w(TAG, "InnerTubeX warm-up failed: ${it.message}") }
-                .onSuccess { TrackLog.d(TAG, "InnerTubeX warmed in ${MonotonicClock.nowMs() - start}ms") }
             poPrewarm?.join()
         }
     }
@@ -209,7 +203,7 @@ object InnerTubeXResolver {
         tmp.writeText(value)
         tmp.renameTo(file)
         // Players rotate every few days; only the newest are worth their megabytes.
-        dir.listFiles()?.filter { !it.name.endsWith(".tmp") }?.sortedByDescending { it.lastModified() }
+        dir.listFiles()?.filter { !it.name.endsWith(".tmp") && !it.name.endsWith(".failed") }?.sortedByDescending { it.lastModified() }
             ?.drop(KEPT_PLAYERS)?.forEach { it.delete() }
     }
 
@@ -269,9 +263,29 @@ object InnerTubeXResolver {
 
     private val innerTube = InnerTube(http, logger = logger)
     private val remoteStore = RemotePlayerConfigStore(http, repository, logger)
-    private val cipherService = YouTubeCipherService(http, remoteStore, logger)
+    // A no-script ask keeps the player ID for remote config lookup. Block full script downloads locally.
+    private val cipherHttp = httpClient(Http.client.newBuilder().addInterceptor { chain ->
+        val request = chain.request()
+        if (request.url.queryParameter(NO_FULL_PLAYER_SCRIPT) == null && ejsFailures?.failed(request.url.toString()) != true) {
+            chain.proceed(request)
+        } else {
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(404).message("Full player script skipped").body("".toResponseBody()).build()
+        }
+    }.build())
+    private val cipherService = YouTubeCipherService(cipherHttp, remoteStore, logger)
+    private fun playerConfig(config: PlayerConfig): PlayerConfig =
+        if (ejsFailures?.failed(config.playerUrl) == true) config.withoutFullPlayerScript()
+        else config.also { ejsPrep?.onPlayerUrl(it.playerUrl) }
+
+    // Preserve the hash for remote solvers but use a distinct local script cache key.
+    private fun PlayerConfig.withoutFullPlayerScript(): PlayerConfig = copy(
+        playerUrl = playerUrl.toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter(NO_FULL_PLAYER_SCRIPT, "1")?.build()?.toString().orEmpty(),
+    )
+
     private val extractor = InnerTubeExtractor(
-        configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(http, innerTube, remoteStore, logger)) { ejsPrep?.onPlayerUrl(it) }, // [KO] ejs-prep
+        configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(http, innerTube, remoteStore, logger), ::playerConfig),
         cipherService = cipherService,
         innerTube = innerTube,
         tokenProvider = tokenProvider,
@@ -296,7 +310,20 @@ object InnerTubeXResolver {
     private val proxyCipherService get() = cipherService
     private val proxyExtractor by lazy {
         InnerTubeExtractor(
-            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger)) { ejsPrep?.onPlayerUrl(it) }, // [KO] ejs-prep
+            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::playerConfig),
+            cipherService = proxyCipherService,
+            innerTube = proxyInnerTube,
+            tokenProvider = tokenProvider,
+            logger = logger,
+        )
+    }
+
+    // Isolate these configs from the normal proxy walk, and share the cipher runtime.
+    private val creatorExtractor by lazy {
+        InnerTubeExtractor(
+            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger)) {
+                it.withoutFullPlayerScript()
+            },
             cipherService = proxyCipherService,
             innerTube = proxyInnerTube,
             tokenProvider = tokenProvider,
@@ -352,10 +379,16 @@ object InnerTubeXResolver {
         preferredClientId: String? = null,
         viaProxy: Boolean = false,
         premium: Boolean = false,
+        creatorFirst: Boolean = false,
     ): Extracted? {
         val itx = if (viaProxy) proxyInnerTube else innerTube
-        val walker = if (viaProxy) proxyExtractor else extractor
+        val walker = when {
+            creatorFirst -> creatorExtractor
+            viaProxy -> proxyExtractor
+            else -> extractor
+        }
         itx.cookie = Innertube.cookie
+        if (creatorFirst && !itx.hasSapCookieAuth()) return null
         itx.visitorData = Innertube.ensureVisitorData()
         itx.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         // [KO] UPG-speed 1: a catalog walk first leaves out the clients that never
@@ -518,7 +551,7 @@ object InnerTubeXResolver {
         return null
     }
 
-    private fun isExcluded(manifestId: String, excludedClients: Set<String>): Boolean {
+    internal fun isExcluded(manifestId: String, excludedClients: Set<String>): Boolean {
         // An id the catalog no longer knows cannot be asked as an override.
         val manifest = PlaybackClientCatalog.findManifest(manifestId) ?: return true
         // The override forces a PoToken; a refusal of the untokenized variant
@@ -637,6 +670,7 @@ object InnerTubeXResolver {
         poTokens = null
         poTokenPrewarm = null
         ejsPrep = null // [KO] ejs-prep
+        ejsFailures = null
         playerDir = null
         minted.clear()
         excluded.clear()
@@ -679,7 +713,7 @@ object InnerTubeXResolver {
         _sessionGeneration.update { it + 1 }
     }
 
-    private fun excludedFor(videoId: String): Set<String> {
+    internal fun excludedFor(videoId: String): Set<String> {
         val entries = excluded[videoId] ?: return emptySet()
         val now = MonotonicClock.nowMs()
         entries.entries.removeAll { it.value <= now }
@@ -702,6 +736,7 @@ object InnerTubeXResolver {
     private const val PLAYER_CONFIG_URL = ""
     /** The client a picture asks when the video ranking found nothing and audio learned no InnerTubeX path. */
     private const val DEFAULT_VIDEO_FALLBACK_CLIENT = "WEB_CREATOR"
+    private const val NO_FULL_PLAYER_SCRIPT = "bitchord_no_full_player"
     private const val LOW_KBPS = 64
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256

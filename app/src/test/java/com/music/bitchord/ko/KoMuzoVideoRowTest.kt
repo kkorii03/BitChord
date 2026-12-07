@@ -213,7 +213,7 @@ class KoMuzoVideoRowTest {
         val audio = TrackMatcher.targetOf(song(AUDIO_ID, musicVideoType = "MUSIC_VIDEO_TYPE_ATV"))
         val other = TrackMatcher.targetOf(song("otherId0001", musicVideoType = "MUSIC_VIDEO_TYPE_ATV"))
         val video = TrackMatcher.targetOf(song(AUDIO_ID, isVideo = true, musicVideoType = "MUSIC_VIDEO_TYPE_OMV"))
-        val muzo = KoMuzo.client!!.streamOf(AUDIO_ID, "https://cdn.example/a.flac", CONFIG, StreamRequest.Lossless)
+        val muzo = requireNotNull(KoMuzo.client!!.streamOf(AUDIO_ID, "https://cdn.example/a.flac", CONFIG, StreamRequest.Lossless))
         // Named by its config only (a header-less copy) is still Muzo's.
         val byConfig = SourceStream(url = "https://cdn.example/a.flac", sourceConfigId = CONFIG, trackId = AUDIO_ID)
         val addon = SourceStream(url = "https://addon.example/a.flac", format = StreamFormat("flac"), sourceConfigId = "addon")

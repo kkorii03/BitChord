@@ -31,10 +31,11 @@ internal object KoFirstSound {
         videoId: String,
         target: TrackMatcher.Target,
         substitutesRefused: Boolean,
+        silentStart: () -> Boolean,
     ): FirstSoundRace.Settle<SourceStream> = FirstSoundRace.settle(
         scope = CoroutineScope(scope.coroutineContext + TrackLog.about(videoId)),
         racesYouTube = !substitutesRefused && DirectSourceGate.isPlaying(videoId),
-        youTube = { StreamResolver.resolve(videoId) },
+        youTube = { StreamResolver.resolve(videoId, canRetryFailure = silentStart) },
         lookup = {
             if (substitutesRefused) {
                 null
@@ -47,7 +48,7 @@ internal object KoFirstSound {
         race = { walk ->
             val answer = runCatching {
                 DirectSourceGate.startLookup(videoId, target)
-                    ?.let { DirectSourceGate.firstAnswer(it, walk, videoId) }
+                    ?.let { DirectSourceGate.firstAnswer(it, walk, videoId, waitForAddonOnFailure = { !silentStart() }) }
             }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()

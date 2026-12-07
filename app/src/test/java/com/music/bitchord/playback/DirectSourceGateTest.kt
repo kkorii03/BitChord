@@ -367,7 +367,7 @@ class DirectSourceGateTest {
             "the settle must skip the addon walk once this track's substitutions are refused",
             Regex("""val addon = if \(StreamChoice\.substitutesRefused\(videoId\)\)""")
                 .containsMatchIn(settle) ||
-                Regex("""KoFirstSound\.settleDirect\([^\n]*StreamChoice\.substitutesRefused\(videoId\)\)""")
+                Regex("""KoFirstSound\.settleDirect\([^\n]*StreamChoice\.substitutesRefused\(videoId\),""")
                     .containsMatchIn(settle),
         )
         val ko = listOf("app/", "").map {

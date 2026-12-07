@@ -288,7 +288,7 @@ class KoMuzoClientTest {
         val fetch = FakeFetch { found() }
         val c = client(fetch, store)
         val entry = c.lookUp()!!
-        val stream = c.streamOf(ID, entry.origins.first(), "muzo", StreamRequest.Lossless)
+        val stream = requireNotNull(c.streamOf(ID, entry.origins.first(), "muzo", StreamRequest.Lossless))
         assertEquals("Bearer $KEY", stream.headers["Authorization"])
         assertEquals("flac", stream.format.codec)
         assertEquals(ID, stream.trackId)

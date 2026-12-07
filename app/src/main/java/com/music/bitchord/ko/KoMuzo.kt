@@ -3,6 +3,7 @@ package com.music.bitchord.ko
 import android.content.Context
 import android.net.Uri
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.cover.CoverTitles
@@ -259,6 +260,7 @@ internal object KoMuzo {
         val client = clientOrNull() ?: return null
         val id = refused.trackId ?: return null
         if (!client.mayServe(id)) return null
+        if (client.isGone(id, refused.url)) return stream(source, id, request)
         client.nextOrigin(id, refused.url)?.let { return client.streamOf(id, it, source.configId, request) }
         client.cdnRefused(id, 403)
         return stream(source, id, request)
@@ -285,7 +287,28 @@ internal object KoMuzo {
      * stream may; a Muzo stream only for the audio row whose own id it is.
      */
     fun servesRow(stream: SourceStream, target: TrackMatcher.Target): Boolean =
-        !isMuzo(stream) || (stream.trackId != null && stream.trackId == target.youtubeId && rowOf(target) == Row.AUDIO)
+        !isMuzo(stream) || (stream.trackId != null && stream.trackId == target.youtubeId && rowOf(target) == Row.AUDIO && !isGone(stream))
+
+    fun isGone(stream: SourceStream): Boolean {
+        val id = stream.trackId ?: return false
+        return isMuzo(stream) && clientOrNull()?.isGone(id, stream.url) == true
+    }
+
+    fun goneResponse(spec: DataSpec) = HttpDataSource.InvalidResponseCodeException(
+        410, "Muzo URL retired", null, emptyMap(), spec, ByteArray(0),
+    )
+
+    fun isGone(url: String, headers: Map<String, String>): Boolean {
+        val client = clientOrNull() ?: return false
+        if (!client.carriesKey(headers)) return false
+        return client.issuedIds(url).any { client.isGone(it, url) }
+    }
+
+    suspend fun onGone(url: String, headers: Map<String, String>) {
+        val client = clientOrNull() ?: return
+        if (!client.carriesKey(headers)) return
+        client.issuedIds(url).forEach { client.gone(it, url) }
+    }
 
     /** [servesRow] for the queue item at [uri]; an item with no URI is no audio row. */
     fun servesUri(stream: SourceStream, uri: Uri?): Boolean =
@@ -302,9 +325,11 @@ internal object KoMuzo {
 
     /** From the sound check: a Muzo file the CDN refused is dropped and asked for once more. */
     suspend fun onCdnRefused(stream: SourceStream, code: Int?) {
+        if (code == null) return
         val id = stream.trackId ?: return
         if (!isMuzo(stream)) return
-        clientOrNull()?.cdnRefused(id, code)
+        val client = clientOrNull() ?: return
+        if (code == 410) client.gone(id, stream.url) else client.cdnRefused(id, code)
     }
 
     /**
@@ -325,11 +350,22 @@ internal object KoMuzo {
 
     private object OkFetch : KoMuzoClient.Fetch {
         private val http by lazy {
-            Http.transportClient.newBuilder().callTimeout(LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+            Http.transportClient.newBuilder().callTimeout(LOOKUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(false).followRedirects(false)
+                .addNetworkInterceptor { chain ->
+                    val request = chain.request()
+                    // A response such as 503 with Retry-After: 0 can still trigger an HTTP follow-up.
+                    if (request.tag(java.util.concurrent.atomic.AtomicBoolean::class.java)?.getAndSet(true) == true) {
+                        throw java.io.IOException("Muzo lookup follow-up blocked")
+                    }
+                    chain.proceed(request)
+                }.build()
         }
 
         override suspend fun get(url: String, headers: Map<String, String>): KoMuzoClient.Answer {
-            val request = Request.Builder().url(url).apply { headers.forEach { (name, value) -> header(name, value) } }.build()
+            val request = Request.Builder().url(url)
+                .tag(java.util.concurrent.atomic.AtomicBoolean::class.java, java.util.concurrent.atomic.AtomicBoolean())
+                .apply { headers.forEach { (name, value) -> header(name, value) } }.build()
             return runInterruptible(Dispatchers.IO) {
                 http.newCall(request).execute().use { response ->
                     KoMuzoClient.Answer(
@@ -354,10 +390,8 @@ internal object KoMuzo {
             parent.mkdirs()
             val tmp = File(parent, file.name + ".tmp")
             tmp.writeText(json.encodeToString(KoMuzoClient.Snapshot.serializer(), snapshot))
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }
     }
 }

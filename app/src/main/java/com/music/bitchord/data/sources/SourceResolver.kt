@@ -2365,7 +2365,7 @@ object SourceResolver {
     ): Boolean {
         val expectedSec = target.durationSec ?: TrackMatcher.secondsOf(match.durationText) ?: return false
         if (StreamContainer.isManifest(stream.url)) return false
-        val bytes = StreamLengthProbe.bytesOf(stream) ?: return false
+        val bytes = StreamLengthProbe.bytesOf(stream) ?: return com.music.bitchord.ko.KoMuzo.isGone(stream)
         if (!StreamLengthProbe.tooShort(bytes, stream.format, expectedSec, upgradeSlackSec())) return false
         TrackLog.w(
             TAG,

@@ -68,7 +68,8 @@ class KoMuzoWiringTest {
     fun `a CDN refusal reaches Muzo's own retry and drops the entry`() {
         val verify = source("playback/smart/HqAudioVerify.kt")
         assertHas(verify, "is com.music.bitchord.ko.KoMuzoSource -> source.streamFresh(stream, request)", times = 1)
-        assertHas(verify, "com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, (e as? DownloadRefused)?.code ?: (e as? FreshRetryFailed)?.code)", times = 1)
+        assertHas(verify, "com.music.bitchord.ko.KoMuzo.onCdnRefused(stream, 410)", times = 1)
+        assertHas(verify, "com.music.bitchord.ko.KoMuzo.onCdnRefused(fresh, secondCode?.takeUnless { it == 410 })", times = 1)
     }
 
     @Test

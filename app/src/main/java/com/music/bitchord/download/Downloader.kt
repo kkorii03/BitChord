@@ -1,5 +1,7 @@
 package com.music.bitchord.download
 
+import com.music.bitchord.ko.KoMuzo
+
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.innertube.PlayerClient
@@ -295,11 +297,13 @@ object Downloader {
             return@withContext fetchTelegram(trackId, sink, onProgress)
         }
 
+        if (KoMuzo.isGone(url, headers)) throw DownloadHttpException(410, null, "Muzo URL retired")
         val request = Request.Builder().url(url)
             .apply { headers.forEach { (name, value) -> header(name, value) } }
             .build()
 
         Http.client.newCall(request).execute().use { response ->
+            if (response.code == 410) KoMuzo.onGone(url, headers)
             if (response.code !in 200..299) {
                 throw DownloadHttpException(
                     code = response.code,
@@ -505,6 +509,7 @@ object Downloader {
                 Log.w(TAG, "could not probe source file: ${it.message}")
             }.getOrNull()
         }
+        if (KoMuzo.isGone(url, headers)) return@withContext null
         runCatching {
             val request = Request.Builder().url(url)
                 .header("Range", "bytes=0-${PROBE_BYTES - 1}")
@@ -514,6 +519,7 @@ object Downloader {
             // lookup's race, which has a deadline to keep, and a blocking call
             // would hold that race open past it on a server that stalled.
             Http.client.newCall(request).awaitResponse().use { response ->
+                if (response.code == 410) KoMuzo.onGone(url, headers)
                 if (response.code !in 200..299) {
                     Log.w(TAG, "probe refused (HTTP ${response.code})")
                     return@use null

@@ -265,6 +265,7 @@ class KoLosslessCache(
 
     fun prefetchVerifiedRendition(uri: Uri, title: String?, stream: SourceStream): Boolean {
         val mediaId = mediaIdIn(uri) ?: return false
+        if (KoMuzo.isGone(stream)) return false
         if (!HqQuality.isLosslessTier(stream.format)) return false
         if (!losslessPrefetchAttempted.add(mediaId)) return false
         upgradeKeyDeferred += mediaId
@@ -319,6 +320,7 @@ class KoLosslessCache(
     ): Boolean {
         val cache = cache() ?: return false
         val mediaId = mediaIdIn(uri) ?: return false
+        if (KoMuzo.isGone(stream)) return false
         val wanted = if (takesLossy) {
             KoQualityUpgrade.automaticSwapTakes(stream.format)
         } else {
@@ -378,6 +380,7 @@ class KoLosslessCache(
         HqHostTracker.beginDownload(mediaId, host)
         var complete = false
         try {
+            if (KoMuzo.isGone(stream)) return false
             TrackLog.d(tag, "hq-prefetch: $mediaId start ${stream.format.summary}", about = mediaId)
             val result = try {
                 // [KO] UPG-7: start from the head the sound check accepted, then fetch the rest.
@@ -397,6 +400,7 @@ class KoLosslessCache(
                             about = mediaId,
                         )
                         withContext(Dispatchers.IO) { discardRendition(uri) }
+                        if (KoMuzo.isGone(stream)) return false
                         cacheWholeRenditionDetailed(uri, title)
                     }
                 }

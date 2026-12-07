@@ -61,13 +61,20 @@ internal object ManifestFile {
                 headers.forEach { (name, value) -> header(name, value) }
             }.build()
             return Http.client.newCall(request).execute().use { response ->
+                if (target == url && response.code == 410) throw DownloadHttpException(410, null, "Manifest URL gone")
                 if (!response.isSuccessful) error("Segment failed (HTTP ${response.code})")
                 response.body?.bytes() ?: error("Empty segment")
             }
         }
 
         val base = url.toHttpUrlOrNull() ?: error("Invalid manifest URL")
-        val index = String(fetch(url), Charsets.UTF_8)
+        if (com.music.bitchord.ko.KoMuzo.isGone(url, headers)) throw DownloadHttpException(410, null, "Muzo URL retired")
+        val index = try {
+            String(fetch(url), Charsets.UTF_8)
+        } catch (gone: DownloadHttpException) {
+            com.music.bitchord.ko.KoMuzo.onGone(url, headers)
+            throw gone
+        }
         val (initRef, mediaRefs) = if (dash) {
             OfflineDash.parse(index).let { it.initialization to it.media }
         } else {
