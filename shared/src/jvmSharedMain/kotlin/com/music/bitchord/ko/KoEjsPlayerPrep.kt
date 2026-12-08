@@ -47,6 +47,9 @@ internal class KoEjsFailureCache(private val dir: File) {
         runCatching { marker(url)?.createNewFile() }
     }
 
+    /** [KO] fix1208: true when a mark was there and is now gone. */
+    fun forget(url: String): Boolean = runCatching { marker(url)?.delete() == true }.getOrDefault(false)
+
     private companion object {
         val PLAYER_ID = Regex("/s/player/([A-Za-z0-9_-]+)/")
     }
@@ -120,6 +123,20 @@ class KoEjsPlayerPrep internal constructor(
             }
         }
         return withTimeoutOrNull(waitMs) { run.await() }
+    }
+
+    /**
+     * [KO] fix1208: a preprocessed player was stored under [key] — by this prep
+     * or by the library's own full solve during an extraction. That player works,
+     * so a failure mark left by an earlier (intermittent) prep failure is dropped
+     * and the next launch may prepare it again. The mark never blocks extraction;
+     * it only stops [onMissing] from re-running a prep that already failed.
+     */
+    fun onStored(key: String) {
+        val marks = failures ?: return
+        val hash = bundleHash() ?: return
+        val url = synchronized(lock) { seenUrls.firstOrNull { sha1("$it:$hash") == key } } ?: return
+        if (marks.forget(url)) TrackLog.d(TAG, "EJS player solved for player=${playerId(url)}; failure mark cleared")
     }
 
     private suspend fun make(key: String, url: String): String? {

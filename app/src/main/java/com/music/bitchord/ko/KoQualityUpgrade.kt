@@ -308,7 +308,7 @@ internal object KoQualityUpgrade {
      * after "asked for by hand").
      */
     fun adoptByHand(mediaId: String, target: TrackMatcher.Target, playing: StreamFormat?): Boolean {
-        if (target.title.isBlank() || !isManual(mediaId)) return false
+        if (target.title.isBlank() || target.isVideo || !isManual(mediaId)) return false // [KO] fix1208: a video row is never upgraded
         QualityUpgrade.pending[mediaId] = QualityUpgrade.Pending(
             target,
             inFlight = null,
@@ -410,6 +410,26 @@ internal object KoQualityUpgrade {
     const val RETRY_AFTER_POSITION_MS = INCONCLUSIVE_RETRY_MS + 1_000L
 
     private val noLookSaid: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * [KO] fix1208: the video-row rule this path already uses ([noLookReason]'s
+     * "video-row", [QualityUpgrade.couldStillUpgrade]): `&m=1` on the playback
+     * URI, which is `Song.isVideo` and [TrackMatcher.Target.isVideo]. A video row
+     * (MV, cover video, live upload) is never upgraded — user decision.
+     */
+    fun isVideoRow(uri: Uri?): Boolean = uri?.getQueryParameter("m") == "1"
+
+    /**
+     * [KO] fix1208: marks a lossless race for [mediaId] (the player's "Upgrading
+     * quality" badge) unless [target] is a video row, which has no race to run.
+     * Returns whether the mark was set; ending a race that was never marked is
+     * a no-op ([NerdStats.onLosslessRaceEnd]).
+     */
+    fun startRace(mediaId: String, target: TrackMatcher.Target): Boolean {
+        if (target.isVideo) return false
+        NerdStats.onLosslessRaceStart(mediaId)
+        return true
+    }
 
     /**
      * Why [QualityUpgrade.couldStillUpgrade] said no, for the log. A play with no

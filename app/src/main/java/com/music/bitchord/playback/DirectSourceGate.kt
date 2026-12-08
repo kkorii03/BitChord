@@ -300,6 +300,9 @@ object DirectSourceGate {
         com.music.bitchord.ko.KoDirectLead.lookup(videoId, target, KoDirectHqAhead.proofForTest ?: proofOf(videoId, target)) { youTubeLength(videoId) }
 
     private fun start(videoId: String, target: TrackMatcher.Target): Lookup? {
+        // [KO] fix1208: a video row never races for a lossless copy (its addon search
+        // already answers null); the window still opens for it, to release its YouTube resolve.
+        if (target.isVideo) return null
         // [KO] direct-lead: a plain-id read (the mix analysis's head, held at the
         // gate since the song started) has no title to search with. Phone 11-19
         // 01:54: it was the window's first lookup, `no addon served ''`, and as

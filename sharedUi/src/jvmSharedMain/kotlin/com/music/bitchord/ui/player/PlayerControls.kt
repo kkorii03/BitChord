@@ -403,6 +403,7 @@ internal fun PlaybackQualityLabel(
         stillRacing = song.videoId in racingLossless,
         losslessRequested = effectiveQuality == AudioQuality.LOSSLESS,
         nerdStats = playingStats,
+        videoRow = song.isVideo, // [KO] fix1208: a video row is never upgraded
         modifier = modifier,
         onRevealStats = onRevealStats,
     )
@@ -2363,6 +2364,7 @@ private fun LosslessOrStats(
     nerdStats: NerdStats.Snapshot?,
     modifier: Modifier = Modifier,
     onRevealStats: (() -> Unit)? = null,
+    videoRow: Boolean = false, // [KO] fix1208
 ) {
     // The badge is the way to ask for the measured stream, so the whole label
     // takes the tap rather than just the glyph inside it. No ripple: this is
@@ -2401,8 +2403,7 @@ private fun LosslessOrStats(
         // [nerdStats] exists there is something measured to show instead, so
         // only a genuinely unmeasured track — or a real race via
         // [stillRacing] — earns this label.
-        (stillRacing && nerdStats?.isLossless != true) ||
-            (isLoading && losslessRequested && nerdStats == null) -> LosslessLabel(
+        com.music.bitchord.ko.KoUpgradeBadge.upgrading(videoRow, stillRacing, isLoading, losslessRequested, nerdStats) -> LosslessLabel( // [KO] fix1208
             text = stringResource(Res.string.upgrading_quality),
             iconPainter = painterResource(Res.drawable.ic_lossless),
             // Breathes for as long as the search runs: a wait, not a result,

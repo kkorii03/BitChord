@@ -8079,6 +8079,7 @@ class PlaybackService : MediaLibraryService() {
         val alreadyPending = QualityUpgrade.isPending(mediaId)
         val shelved = QualityUpgrade.shelvedFor(mediaId)
             ?.takeIf { com.music.bitchord.ko.KoMuzo.servesUri(it, uri) } // [KO] muzo C: a parked Muzo file only for its own audio row
+            ?.takeIf { !com.music.bitchord.ko.KoQualityUpgrade.isVideoRow(uri) } // [KO] fix1208: never re-offered to a video row
         if (deferredProofs.isNotEmpty()) {
             if (manual || shelved != null || !QualityUpgrade.couldStillUpgrade(mediaId, uri, resumingProof = true)) return false
         } else if (shelved == null && !alreadyPending && !QualityUpgrade.couldStillUpgrade(mediaId, uri)) {
@@ -9928,7 +9929,7 @@ class PlaybackService : MediaLibraryService() {
             return Resolved.YouTube(StreamResolver.resolve(videoId))
         }
         if (DirectSourceGate.isActive()) return resolveDirect(videoId, target)
-        NerdStats.onLosslessRaceStart(videoId)
+        com.music.bitchord.ko.KoQualityUpgrade.startRace(videoId, target) // [KO] fix1208: no "upgrading" mark for a video row
         // Both legs are parented to the service's scope rather than to the
         // caller, so neither inherits whose track this is — see
         // [TrackLog.about]. Without it the module walk and the client walk both
