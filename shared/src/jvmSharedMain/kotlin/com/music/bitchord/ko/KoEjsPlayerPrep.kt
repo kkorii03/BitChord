@@ -136,7 +136,7 @@ class KoEjsPlayerPrep internal constructor(
         val marks = failures ?: return
         val hash = bundleHash() ?: return
         val url = synchronized(lock) { seenUrls.firstOrNull { sha1("$it:$hash") == key } } ?: return
-        if (marks.forget(url)) TrackLog.d(TAG, "EJS player solved for player=${playerId(url)}; failure mark cleared")
+        if (marks.forget(url)) TrackLog.d(TAG, "EJS player stored for player=${playerId(url)}; failure mark cleared")
     }
 
     private suspend fun make(key: String, url: String): String? {

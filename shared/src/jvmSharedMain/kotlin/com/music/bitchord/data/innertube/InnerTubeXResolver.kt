@@ -43,6 +43,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -263,7 +267,18 @@ object InnerTubeXResolver {
     // vc240 answered it with a local 404 once a player's prep had failed once; the prep failure is
     // intermittent (65ba00d2 prepped 15:24, failed 21:23), and 12-08 then had 426 "cipher
     // deobfuscation produced no url" for 4478f82b against 2 on vc239.
-    private val cipherService = YouTubeCipherService(http, remoteStore, logger)
+    // [KO] fix1209: the one exception is the 5 s Creator-first ask, whose config carries
+    // NO_FULL_PLAYER_SCRIPT (see [creatorExtractor]); only that URL is refused here.
+    private val cipherHttp = httpClient(Http.client.newBuilder().addInterceptor { chain ->
+        val request = chain.request()
+        if (!skipsFullScript(request.url)) {
+            chain.proceed(request)
+        } else {
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(404).message("Full player script skipped").body("".toResponseBody()).build()
+        }
+    }.build())
+    private val cipherService = YouTubeCipherService(cipherHttp, remoteStore, logger)
 
     /** Every config any walk (normal, proxy, Creator) hands the cipher, unchanged; its player URL is noted for the prep. */
     private fun playerConfig(config: PlayerConfig): PlayerConfig =
@@ -271,6 +286,20 @@ object InnerTubeXResolver {
 
     /** [KO] fix1208 test seam: what [KoPlayerUrlTap] hands the extractor for [config]. */
     internal fun extractionConfigForTest(config: PlayerConfig): PlayerConfig = playerConfig(config)
+
+    /** [KO] fix1209: the Creator-first config. Keeps the hash for remote solvers, refuses the local script. */
+    private fun creatorConfig(config: PlayerConfig): PlayerConfig = config.copy(
+        playerUrl = config.playerUrl.toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter(NO_FULL_PLAYER_SCRIPT, "1")?.build()?.toString().orEmpty(),
+    )
+
+    /** [KO] fix1209 test seam. */
+    internal fun creatorConfigForTest(config: PlayerConfig): PlayerConfig = creatorConfig(config)
+
+    /** [KO] fix1209 test seam: whether the cipher's HTTP client answers [url] itself with a 404. */
+    internal fun cipherRefusesForTest(url: String): Boolean = url.toHttpUrlOrNull()?.let(::skipsFullScript) == true
+
+    private fun skipsFullScript(url: okhttp3.HttpUrl): Boolean = url.queryParameter(NO_FULL_PLAYER_SCRIPT) != null
 
     private val extractor = InnerTubeExtractor(
         configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(http, innerTube, remoteStore, logger), ::playerConfig),
@@ -307,10 +336,13 @@ object InnerTubeXResolver {
     }
 
     // Isolate these configs from the normal proxy walk, and share the cipher runtime.
-    // [KO] fix1208: Creator ciphered URLs need the full player script too (12-08 log), so its config is not stripped.
+    // [KO] fix1209: the Creator-first ask has a 5 s budget, so it must not run the local
+    // EJS solve (20-45 s, often QuickJsException). Phone 12-09 on vc241, where it did:
+    // 4 of 12 resolves under 6 s (others 19-74 s); vc240, where it did not: 14 of 19.
+    // When it finds nothing, the normal walks still solve with the full script.
     private val creatorExtractor by lazy {
         InnerTubeExtractor(
-            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::playerConfig),
+            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::creatorConfig),
             cipherService = proxyCipherService,
             innerTube = proxyInnerTube,
             tokenProvider = tokenProvider,
@@ -722,6 +754,7 @@ object InnerTubeXResolver {
     private const val PLAYER_CONFIG_URL = ""
     /** The client a picture asks when the video ranking found nothing and audio learned no InnerTubeX path. */
     private const val DEFAULT_VIDEO_FALLBACK_CLIENT = "WEB_CREATOR"
+    private const val NO_FULL_PLAYER_SCRIPT = "bitchord_no_full_player"
     private const val LOW_KBPS = 64
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256

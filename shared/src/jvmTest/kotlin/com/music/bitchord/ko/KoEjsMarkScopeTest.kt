@@ -57,12 +57,24 @@ class KoEjsMarkScopeTest {
     }
 
     @Test
-    fun `the cipher service has no local refusal of player scripts and Creator is not stripped`() {
+    fun `marks never reach the walks and only the Creator ask skips the local solve`() {
         val resolver = source("data/innertube/InnerTubeXResolver.kt")
 
-        assertFalse(resolver.contains("Full player script skipped"), "the cipher HTTP client must not fake a 404")
-        assertFalse(resolver.contains("withoutFullPlayerScript"), "no walk may drop the full player script")
-        assertTrue(resolver.contains("YouTubeCipherService(http, remoteStore, logger)"), "the cipher uses the plain client, as vc239")
+        assertFalse(resolver.contains("ejsFailures"), "no failure mark may reach the cipher or a walk config")
+        assertTrue(resolver.contains("YtConfigParserImpl(http, innerTube, remoteStore, logger), ::playerConfig)"), "the normal walk keeps the full script")
+        assertTrue(resolver.contains("YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::playerConfig)"), "the proxy walk keeps the full script")
+        assertTrue(resolver.contains("YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::creatorConfig)"), "the 5 s Creator ask skips the local solve")
+    }
+
+    @Test
+    fun `only the Creator-first config is refused the full player script`() {
+        val config = PlayerConfig(playerUrl = url, signatureTimestamp = 20_000, visitorData = null, clientVersion = null)
+        val creator = InnerTubeXResolver.creatorConfigForTest(config)
+
+        assertTrue(creator.playerUrl.contains("/s/player/4478f82b/"), "the hash stays for remote solvers")
+        assertTrue(InnerTubeXResolver.cipherRefusesForTest(creator.playerUrl))
+        assertFalse(InnerTubeXResolver.cipherRefusesForTest(url))
+        assertFalse(InnerTubeXResolver.cipherRefusesForTest(InnerTubeXResolver.extractionConfigForTest(config).playerUrl))
     }
 
     @Test
