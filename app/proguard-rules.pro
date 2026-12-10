@@ -33,6 +33,8 @@
 -keep class com.grack.nanojson.** { *; }
 -keep class org.jsoup.** { *; }
 -keep class com.metrolist.** { *; }
+# InnerTubeX 0.14's player cipher (pure Kotlin), kept whole like InnerTubeX itself.
+-keep class meow.nyx.quackjs.** { *; }
 -keep class com.dokar.quickjs.** { *; }
 
 # ---- Native and crypto --------------------------------------------------------

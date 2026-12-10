@@ -22,8 +22,6 @@ import com.metrolist.innertubex.extraction.generateClientPlaybackNonce
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
-import com.music.bitchord.ko.KoEjsFailureCache
-import com.metrolist.innertubex.extraction.PlayerConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -43,10 +41,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Protocol
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -85,17 +79,14 @@ object InnerTubeXResolver {
 
     private var prefs: ConfigStore? = null
     private var poTokens: TokenProvider? = null
-    private var playerDir: File? = null
     private var warmup: Job? = null
-    private var cacheLink: Job? = null
     private val warmLock = Any()
-    private val playerWriteLock = Any() // [KO] ejs-prep
     private var warmStarted: Boolean = false
     private var poTokenPrewarm: (suspend (String?) -> Unit)? = null
-    @Volatile private var ejsPrep: com.music.bitchord.ko.KoEjsPlayerPrep? = null // [KO] ejs-prep
 
     /**
-     * @param filesDir where the preprocessed EJS players are kept.
+     * @param filesDir where InnerTubeX 0.7 kept its preprocessed EJS players;
+     *   only cleared now (see [OLD_PLAYER_DIR]).
      * @param poTokenProvider the platform's BotGuard minter — the phone's
      *   WebView one. Null where there is none, which leaves the clients that
      *   need a PoToken out of the catalog.
@@ -107,18 +98,21 @@ object InnerTubeXResolver {
         store: ConfigStore,
         poTokenProvider: TokenProvider?,
         poTokenPrewarm: (suspend (String?) -> Unit)? = null,
-        ejsPreprocess: (suspend (playerJs: String, lib: String, core: String) -> String?)? = null, // [KO] ejs-prep
     ) {
         prefs = store
         poTokens = poTokenProvider
         this.poTokenPrewarm = poTokenPrewarm
-        playerDir = File(filesDir, "innertubex_players").apply { mkdirs() }
-        // [KO] fix1208: the failure marks only stop KoEjsPlayerPrep's own run; extraction never reads them.
-        val failures = KoEjsFailureCache(requireNotNull(playerDir))
-        ejsPrep = ejsPreprocess?.let { com.music.bitchord.ko.KoEjsPlayerPrep.create(it, ::writePlayer, scope, failures) }
-        cacheLink = scope.launch {
-            cipherService.setPreprocessedPlayerCache(::readPlayer, ::writePlayer)
-        }
+        // [KO] itx014: off the caller's thread; init runs during app start.
+        if (File(filesDir, OLD_PLAYER_DIR).exists()) scope.launch { clearOldPlayers(filesDir) }
+    }
+
+    /**
+     * [KO] itx014: InnerTubeX 0.14 deciphers in Kotlin (quackjs) and never reads
+     * preprocessed EJS players; the 0.7 ones (~4 MB each) and their `.failed`
+     * marks would otherwise stay on the phone for good.
+     */
+    internal fun clearOldPlayers(filesDir: File) {
+        File(filesDir, OLD_PLAYER_DIR).deleteRecursively()
     }
 
     /**
@@ -148,7 +142,6 @@ object InnerTubeXResolver {
         synchronized(warmLock) { warmStarted = true }
         warmup?.cancel()
         warmup = scope.launch {
-            cacheLink?.join()
             delay(delayMs)
             // Settle the shell's visitor first: [ensureVisitorData] otherwise
             // mints an anonymous id that [ensureSessionScope] can replace a
@@ -179,32 +172,6 @@ object InnerTubeXResolver {
             }
             poPrewarm?.join()
         }
-    }
-
-    /**
-     * EJS preprocessed players, kept across processes. Solving a player from
-     * scratch is the 8.7s step; a preprocessed one is reused per player version,
-     * so only the first launch after YouTube rotates its player pays it.
-     */
-    private suspend fun readPlayer(key: String): String? =
-        playerDir?.let { File(it, key) }?.takeIf { it.isFile }?.readText()
-            ?: ejsPrep?.onMissing(key) // [KO] ejs-prep: made once per player version, see KoEjsPlayerPrep
-
-    // [KO] ejs-prep: two writers (the library and KoEjsPlayerPrep) must not share one "$key.tmp" at once.
-    private fun writePlayer(key: String, value: String?): Unit = synchronized(playerWriteLock) {
-        val dir = playerDir ?: return
-        val file = File(dir, key)
-        if (value == null) {
-            file.delete()
-            return
-        }
-        val tmp = File(dir, "$key.tmp")
-        tmp.writeText(value)
-        tmp.renameTo(file)
-        ejsPrep?.onStored(key) // [KO] fix1208: a solve worked for this player, so its failure mark goes
-        // Players rotate every few days; only the newest are worth their megabytes.
-        dir.listFiles()?.filter { !it.name.endsWith(".tmp") && !it.name.endsWith(".failed") }?.sortedByDescending { it.lastModified() }
-            ?.drop(KEPT_PLAYERS)?.forEach { it.delete() }
     }
 
     /** The installed PoToken provider, or one that can mint nothing when there is not one. */
@@ -263,46 +230,14 @@ object InnerTubeXResolver {
 
     private val innerTube = InnerTube(http, logger = logger)
     private val remoteStore = RemotePlayerConfigStore(http, repository, logger)
-    // [KO] fix1208: the cipher may always fetch the full player script and solve it locally, as in vc239.
-    // vc240 answered it with a local 404 once a player's prep had failed once; the prep failure is
-    // intermittent (65ba00d2 prepped 15:24, failed 21:23), and 12-08 then had 426 "cipher
-    // deobfuscation produced no url" for 4478f82b against 2 on vc239.
-    // [KO] fix1209: the one exception is the 5 s Creator-first ask, whose config carries
-    // NO_FULL_PLAYER_SCRIPT (see [creatorExtractor]); only that URL is refused here.
-    private val cipherHttp = httpClient(Http.client.newBuilder().addInterceptor { chain ->
-        val request = chain.request()
-        if (!skipsFullScript(request.url)) {
-            chain.proceed(request)
-        } else {
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
-                .code(404).message("Full player script skipped").body("".toResponseBody()).build()
-        }
-    }.build())
-    private val cipherService = YouTubeCipherService(cipherHttp, remoteStore, logger)
-
-    /** Every config any walk (normal, proxy, Creator) hands the cipher, unchanged; its player URL is noted for the prep. */
-    private fun playerConfig(config: PlayerConfig): PlayerConfig =
-        config.also { ejsPrep?.onPlayerUrl(it.playerUrl) }
-
-    /** [KO] fix1208 test seam: what [KoPlayerUrlTap] hands the extractor for [config]. */
-    internal fun extractionConfigForTest(config: PlayerConfig): PlayerConfig = playerConfig(config)
-
-    /** [KO] fix1209: the Creator-first config. Keeps the hash for remote solvers, refuses the local script. */
-    private fun creatorConfig(config: PlayerConfig): PlayerConfig = config.copy(
-        playerUrl = config.playerUrl.toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter(NO_FULL_PLAYER_SCRIPT, "1")?.build()?.toString().orEmpty(),
-    )
-
-    /** [KO] fix1209 test seam. */
-    internal fun creatorConfigForTest(config: PlayerConfig): PlayerConfig = creatorConfig(config)
-
-    /** [KO] fix1209 test seam: whether the cipher's HTTP client answers [url] itself with a 404. */
-    internal fun cipherRefusesForTest(url: String): Boolean = url.toHttpUrlOrNull()?.let(::skipsFullScript) == true
-
-    private fun skipsFullScript(url: okhttp3.HttpUrl): Boolean = url.queryParameter(NO_FULL_PLAYER_SCRIPT) != null
+    // [KO] itx014: InnerTubeX 0.14 deciphers with quackjs' Kotlin PlayerProgram (faraday hints when
+    // known, its own discovery otherwise); there is no local EJS solve to skip any more, so every
+    // walk (normal, proxy, Creator-first) gets the full player script and this one cipher service.
+    // The 0.7 EJS path failed 541x on 12-10 for player 98ec7f09 ("deobfuscation produced no url").
+    private val cipherService = YouTubeCipherService(http, remoteStore, logger)
 
     private val extractor = InnerTubeExtractor(
-        configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(http, innerTube, remoteStore, logger), ::playerConfig),
+        configParser = YtConfigParserImpl(http, innerTube, remoteStore, logger, cipherService = cipherService),
         cipherService = cipherService,
         innerTube = innerTube,
         tokenProvider = tokenProvider,
@@ -320,14 +255,13 @@ object InnerTubeXResolver {
     private val proxyHttp by lazy { httpClient(Http.proxyMediaClient) }
     private val proxyInnerTube by lazy { InnerTube(proxyHttp, logger = logger) }
     private val proxyRemoteStore by lazy { RemotePlayerConfigStore(proxyHttp, repository, logger) }
-    // [KO] oom1119: one cipher service for both stacks. Each one copies the 3.8 MB
-    // preprocessed player ~10 times per solve (Java) and parses it in QuickJS
-    // (~150 MB native); two of them let the direct and proxy legs solve at once,
-    // which is the 02:08:49 OOM. The cipher only fetches base.js, never media.
+    // [KO] oom1119: one cipher service for both stacks (02:08:49 OOM came from two
+    // EJS runtimes solving at once). itx014: still one, so the player script is
+    // downloaded and compiled once for every walk. The cipher only fetches base.js.
     private val proxyCipherService get() = cipherService
     private val proxyExtractor by lazy {
         InnerTubeExtractor(
-            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::playerConfig),
+            configParser = YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger, cipherService = proxyCipherService),
             cipherService = proxyCipherService,
             innerTube = proxyInnerTube,
             tokenProvider = tokenProvider,
@@ -336,13 +270,12 @@ object InnerTubeXResolver {
     }
 
     // Isolate these configs from the normal proxy walk, and share the cipher runtime.
-    // [KO] fix1209: the Creator-first ask has a 5 s budget, so it must not run the local
-    // EJS solve (20-45 s, often QuickJsException). Phone 12-09 on vc241, where it did:
-    // 4 of 12 resolves under 6 s (others 19-74 s); vc240, where it did not: 14 of 19.
-    // When it finds nothing, the normal walks still solve with the full script.
+    // [KO] itx014: the 5 s Creator-first ask uses the same player script and Kotlin
+    // cipher as every other walk (fix1209's "no full player script" marker is gone:
+    // it existed only to keep the 20-45 s local EJS solve out of this budget).
     private val creatorExtractor by lazy {
         InnerTubeExtractor(
-            configParser = com.music.bitchord.ko.KoPlayerUrlTap(YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::creatorConfig),
+            configParser = YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger, cipherService = proxyCipherService),
             cipherService = proxyCipherService,
             innerTube = proxyInnerTube,
             tokenProvider = tokenProvider,
@@ -682,14 +615,10 @@ object InnerTubeXResolver {
     internal fun resetWarmForTest() {
         warmup?.cancel()
         warmup = null
-        cacheLink?.cancel()
-        cacheLink = null
         synchronized(warmLock) { warmStarted = false }
         prefs = null
         poTokens = null
         poTokenPrewarm = null
-        ejsPrep = null // [KO] ejs-prep
-        playerDir = null
         minted.clear()
         excluded.clear()
     }
@@ -742,23 +671,23 @@ object InnerTubeXResolver {
     internal fun excludedForTest(videoId: String): Set<String> = excludedFor(videoId)
 
     /**
-     * [KO] cold1125: none. This was ZemerTeam's player_configs.json, which
-     * InnerTubeX cc74e737b6 refuses (its stores take MetrolistGroup/faraday URLs
-     * only), so no table was ever loaded from it. All the URL still did was make
-     * GitHubPlayerConfigClient ask cdn.jsdelivr.net and then
-     * raw.githubusercontent.com for faraday's old registry/players/<hash>.json,
-     * removed there on 2026-07-09: two 404s (up to 2 s each, never remembered)
-     * inside the one cipher lock, on every song's solve. Blank skips both; the
-     * local EJS player solves as it always did.
+     * [KO] itx014: faraday's live landmark table (sig expression, n class,
+     * signature timestamp per player hash, with aliases), the source InnerTubeX
+     * 0.14 accepts (MetrolistGroup/faraday, a `player_configs.json`, no
+     * redirects). Fetched with an ETag at most every 6 h and on an unknown
+     * player or a CDN refusal (both rate-limited by the library), only when a
+     * solve needs it; never on a timer. It had player 98ec7f09 on 12-08.
+     * (cold1125 had blanked a ZemerTeam URL that InnerTubeX 0.7 refused.)
      */
-    private const val PLAYER_CONFIG_URL = ""
+    private const val PLAYER_CONFIG_URL =
+        "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
+    /** Where InnerTubeX 0.7 kept preprocessed EJS players; cleared once by [init]. */
+    private const val OLD_PLAYER_DIR = "innertubex_players"
     /** The client a picture asks when the video ranking found nothing and audio learned no InnerTubeX path. */
     private const val DEFAULT_VIDEO_FALLBACK_CLIENT = "WEB_CREATOR"
-    private const val NO_FULL_PLAYER_SCRIPT = "bitchord_no_full_player"
     private const val LOW_KBPS = 64
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L
     private const val MAX_REMEMBERED = 64
-    private const val KEPT_PLAYERS = 3
 }

@@ -123,7 +123,6 @@ object AndroidStreamHooks {
             },
             poTokenProvider = poTokens.asTokenProvider(),
             poTokenPrewarm = { visitorData -> poTokens.prewarm(visitorData) },
-            ejsPreprocess = com.music.bitchord.ko.KoEjsQuickJs::preprocess, // [KO] ejs-prep
         )
         // [KO] cold1119: clients proven dead on a route survive a restart for a day.
         com.music.bitchord.ko.KoDeadClients.init(prefs.getString("ko_dead_clients_v1", null), { prefs.edit().putString("ko_dead_clients_v1", it).apply() })

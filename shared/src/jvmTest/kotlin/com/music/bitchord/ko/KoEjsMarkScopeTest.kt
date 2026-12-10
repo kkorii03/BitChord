@@ -1,43 +1,25 @@
 package com.music.bitchord.ko
 
-import com.metrolist.innertubex.extraction.PlayerConfig
-import com.music.bitchord.data.innertube.InnerTubeXResolver
 import java.io.File
-import java.nio.file.Files
-import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
 
 /**
- * fix1208 (12-08 log, vc240): one failed EJS prep for player 4478f82b left a
- * `.failed` mark, and from then on every extraction had the full player script
- * answered with a local 404 and its config rewritten without it: 426 "cipher
- * deobfuscation produced no url" in a day, against 2 on vc239. The prep failure
- * is intermittent (65ba00d2 prepped at 15:24 and failed at 21:23), so the mark
- * may only stop the prep itself from re-running, never what an extraction may
- * fetch or solve, and a solve that works for the player clears it.
+ * itx014 (12-10): InnerTubeX 0.14 deciphers in Kotlin (quackjs PlayerProgram)
+ * with faraday hints; the local EJS solve, its `.failed` marks (fix1208) and the
+ * Creator-first "no full player script" marker (fix1209) are gone. vc241/vc242
+ * logs: the Creator-first 5 s ask spent its budget on a 20-45 s phone EJS solve
+ * and then the normal walk solved again. Now every walk (normal, proxy,
+ * Creator-first) must hand the same cipher service the real player URL, and the
+ * config parser must share that cipher's single player download.
+ *
+ * Was: fix1208/fix1209 tests on KoEjsFailureCache / creatorConfig; their subject
+ * no longer exists, so they are replaced by these wiring checks, which fail on
+ * the fix1209 code (it still had the marker and no shared cipher in the parser).
  */
 class KoEjsMarkScopeTest {
-
-    private val dir = Files.createTempDirectory("bitchord-ejs-mark").toFile()
-    private val url = "https://www.youtube.com/s/player/4478f82b/player_ias.vflset/en_US/base.js"
-
-    private val store = object : InnerTubeXResolver.ConfigStore {
-        override fun getString(key: String): String? = null
-        override fun getLong(key: String): Long? = null
-        override fun putString(key: String, value: String) = Unit
-        override fun putLong(key: String, value: Long) = Unit
-    }
-
-    @AfterTest
-    fun tearDown() {
-        InnerTubeXResolver.resetWarmForTest()
-        dir.deleteRecursively()
-    }
 
     private fun source(path: String): String {
         val root = File(".").canonicalFile
@@ -47,76 +29,35 @@ class KoEjsMarkScopeTest {
             .readText()
     }
 
-    @Test
-    fun `a player marked failed is still handed to the cipher with its full script URL`() {
-        InnerTubeXResolver.init(dir, store, null, ejsPreprocess = { _, _, _ -> null })
-        KoEjsFailureCache(File(dir, "innertubex_players")).remember(url)
-        val config = PlayerConfig(playerUrl = url, signatureTimestamp = 20_000, visitorData = null, clientVersion = null)
+    private val resolver by lazy { source("data/innertube/InnerTubeXResolver.kt") }
 
-        assertEquals(config, InnerTubeXResolver.extractionConfigForTest(config))
+    @Test
+    fun `no walk refuses the full player script any more`() {
+        assertFalse(resolver.contains("bitchord_no_full_player"), "Creator-first marker must be gone")
+        assertFalse(resolver.contains("creatorConfig"), "Creator-first gets no rewritten player config")
+        assertFalse(resolver.contains("KoPlayerUrlTap"), "no interceptor answers base.js locally")
+        assertFalse(resolver.contains("KoEjsFailureCache"), "no failure mark may reach a walk")
+        assertFalse(resolver.contains("ejsPreprocess"), "no local EJS solve")
     }
 
     @Test
-    fun `marks never reach the walks and only the Creator ask skips the local solve`() {
-        val resolver = source("data/innertube/InnerTubeXResolver.kt")
-
-        assertFalse(resolver.contains("ejsFailures"), "no failure mark may reach the cipher or a walk config")
-        assertTrue(resolver.contains("YtConfigParserImpl(http, innerTube, remoteStore, logger), ::playerConfig)"), "the normal walk keeps the full script")
-        assertTrue(resolver.contains("YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::playerConfig)"), "the proxy walk keeps the full script")
-        assertTrue(resolver.contains("YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger), ::creatorConfig)"), "the 5 s Creator ask skips the local solve")
-    }
-
-    @Test
-    fun `only the Creator-first config is refused the full player script`() {
-        val config = PlayerConfig(playerUrl = url, signatureTimestamp = 20_000, visitorData = null, clientVersion = null)
-        val creator = InnerTubeXResolver.creatorConfigForTest(config)
-
-        assertTrue(creator.playerUrl.contains("/s/player/4478f82b/"), "the hash stays for remote solvers")
-        assertTrue(InnerTubeXResolver.cipherRefusesForTest(creator.playerUrl))
-        assertFalse(InnerTubeXResolver.cipherRefusesForTest(url))
-        assertFalse(InnerTubeXResolver.cipherRefusesForTest(InnerTubeXResolver.extractionConfigForTest(config).playerUrl))
-    }
-
-    @Test
-    fun `a stored solve clears the mark and the next launch may prepare the player again`() = runBlocking {
-        val failures = KoEjsFailureCache(dir)
-        val bundle = "bundle"
-        val key = KoEjsPlayerPrep.sha1("$url:$bundle")
-        var solves = 0
-        fun prep() = KoEjsPlayerPrep(
-            bundleHash = { bundle }, download = { "player" }, preprocess = { solves++; "prepared" },
-            store = { _, _ -> }, scope = this, failures = failures,
+    fun `every walk parses with the one shared cipher`() {
+        assertTrue(resolver.contains("YtConfigParserImpl(http, innerTube, remoteStore, logger, cipherService = cipherService)"), "normal walk")
+        assertEquals(
+            2,
+            Regex(Regex.escape("YtConfigParserImpl(proxyHttp, proxyInnerTube, proxyRemoteStore, logger, cipherService = proxyCipherService)"))
+                .findAll(resolver).count(),
+            "proxy walk and Creator-first walk",
         )
-        failures.remember(url)
-
-        val marked = prep().apply { onPlayerUrl(url) }
-        assertNull(marked.onMissing(key), "the mark still stops the prep from re-running")
-        assertEquals(0, solves)
-
-        // The library's own full solve worked during an extraction and stored the player.
-        marked.onStored(key)
-        assertFalse(failures.failed(url))
-
-        val nextLaunch = prep().apply { onPlayerUrl(url) }
-        assertEquals("prepared", nextLaunch.onMissing(key))
-        assertEquals(1, solves)
+        assertTrue(resolver.contains("private val proxyCipherService get() = cipherService"), "one cipher for all walks")
+        assertFalse(resolver.contains("::playerConfig)"), "no per-walk player config rewrite")
     }
 
     @Test
-    fun `a stored player that was never marked or never seen changes nothing`() = runBlocking {
-        val failures = KoEjsFailureCache(dir)
-        val other = url.replace("4478f82b", "65ba00d2")
-        failures.remember(other)
-        val prep = KoEjsPlayerPrep(
-            bundleHash = { "bundle" }, download = { null }, preprocess = { null },
-            store = { _, _ -> }, scope = this, failures = failures,
-        )
-        prep.onPlayerUrl(url)
-
-        prep.onStored(KoEjsPlayerPrep.sha1("$url:bundle"))
-        prep.onStored("not-a-known-key")
-
-        assertTrue(failures.failed(other))
-        assertFalse(failures.failed(url))
+    fun `the old EJS sources are deleted`() {
+        val root = File(".").canonicalFile
+        val shared = listOf("shared/", "", "../shared/").map { File(root, it) }.first { File(it, "src/jvmSharedMain").exists() }
+        assertFalse(File(shared, "src/jvmSharedMain/kotlin/com/music/bitchord/ko/KoEjsPlayerPrep.kt").exists())
+        assertFalse(File(shared, "../app/src/main/java/com/music/bitchord/ko/KoEjsQuickJs.kt").exists())
     }
 }
