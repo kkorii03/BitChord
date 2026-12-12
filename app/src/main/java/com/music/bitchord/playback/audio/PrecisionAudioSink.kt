@@ -131,6 +131,7 @@ class PrecisionAudioSink(
     private val silenceSkipper = SilenceSkipper()
 
     private val resumeCeiling = com.music.bitchord.ko.playback.KoResumeCeiling { com.music.bitchord.data.TrackLog.d("BitChord", it) } // [KO] resume-clock
+    private val sinkQueued: () -> Boolean = { hasPendingData() } // [KO] pause1212: one lambda, not one per poll
 
     /** The renderer's unadjusted offset for the current output stream. */
     private var outputStreamOffsetUs: Long = C.TIME_UNSET
@@ -683,7 +684,12 @@ class PrecisionAudioSink(
             port.positionUs = position - port.streamOffsetUs
             port.positionNanos = System.nanoTime()
         }
-        return resumeCeiling.position(position, System.nanoTime(), playbackParameters.speed, allowed = !silenceSkipper.enabled && port.outArm == null && port.inArm == null, drained = resumeCeiling.heldBackUs > 0L && !hasPendingData()) // [KO] resume-clock, midsilence
+        val reported = resumeCeiling.position(position, System.nanoTime(), playbackParameters.speed, allowed = !silenceSkipper.enabled && port.outArm == null && port.inArm == null, drained = resumeCeiling.heldBackUs > 0L && !hasPendingData()) // [KO] resume-clock, midsilence
+        when (resumeCeiling.stall(position, System.nanoTime(), sinkQueued)) { // [KO] pause1212
+            com.music.bitchord.ko.playback.KoResumeCeiling.KICK_PAUSE -> super.pause()
+            com.music.bitchord.ko.playback.KoResumeCeiling.KICK_PLAY -> super.play()
+        }
+        return reported
     }
 
     override fun play() {

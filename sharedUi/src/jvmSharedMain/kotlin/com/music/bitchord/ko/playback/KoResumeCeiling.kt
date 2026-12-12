@@ -48,11 +48,19 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
     private var stepLogged = false
     private var summaryDone = false
 
+    // [KO] pause1212: the stall watch after a resume (see [stall]).
+    private var watchUntilNanos = 0L
+    private var stillRawUs = UNSET
+    private var stillNanos = 0L
+    private var kickPlayAtNanos = 0L
+    private var watchPauseMs = 0L
+
     /** How far the last answer was held back, µs; 0 when it passed untouched. */
     val heldBackUs: Long get() = holdUs
 
     /** The sink stopped (pause, or a stall): remember where the song is. */
     fun pause(nowNanos: Long) {
+        kickPlayAtNanos = 0L // [KO] pause1212: the player's own pause wins over a restart in flight
         finishRun(nowNanos, "paused")
         armed = false
         holdUs = 0L // a hold ends with its run; the next resume is judged on its own
@@ -64,6 +72,13 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
 
     /** The sink started. Only a start after a [pause], with no [clear] between, is a resume. */
     fun play(nowNanos: Long) {
+        // [KO] pause1212: every start after a pause is watched; the first start of a track is not.
+        if (stopped) {
+            watchUntilNanos = nowNanos + STALL_WATCH_NANOS
+            watchPauseMs = (nowNanos - stoppedNanos) / 1_000_000L
+            stillRawUs = UNSET
+        }
+        kickPlayAtNanos = 0L
         stopped = false
         lineNanos = nowNanos
         val base = baseUs
@@ -133,6 +148,45 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
         }
         lineNanos = nowNanos
         return out
+    }
+
+    /**
+     * [KO] pause1212 (12-12 15:37 and 16:10, S24 + JBL Tour Pro 3, after 175 s and 94 s pauses for
+     * another app's audio focus): the sink was started again, the reading jumped one buffer ahead
+     * and then stood still, and no buffer went in for 7.5 s (`stalled=true sinceBuffer=7550ms`):
+     * the AudioTrack held its audio and played none of it. The listener's own pause and play
+     * brought the sound back (16:11:13, `released a 724ms hold (sink drained)` 50 ms after it).
+     *
+     * This does that pause and play for them, once per resume: within [STALL_WATCH_NANOS] of a
+     * start after a pause, a reading that has moved less than half the time elapsed for
+     * [STALL_NANOS] while [queued] says the sink still holds audio answers [KICK_PAUSE]; the first
+     * poll [KICK_GAP_NANOS] later answers [KICK_PLAY]. A starved sink (nothing queued) is Media3's
+     * own rebuffer, not this. Called from the renderer's position polls: no timer, no thread.
+     */
+    fun stall(rawUs: Long, nowNanos: Long, queued: () -> Boolean): Int {
+        if (stopped) return KICK_NONE
+        if (kickPlayAtNanos != 0L) {
+            if (nowNanos - kickPlayAtNanos < 0L) return KICK_NONE
+            kickPlayAtNanos = 0L
+            log("resume-clock: started the stalled sink again")
+            return KICK_PLAY
+        }
+        if (nowNanos - watchUntilNanos >= 0L) return KICK_NONE
+        if (stillRawUs == UNSET || rawUs < stillRawUs ||
+            rawUs - stillRawUs >= scaled(nowNanos - stillNanos, lastSpeed) / 2
+        ) {
+            stillRawUs = rawUs
+            stillNanos = nowNanos
+            return KICK_NONE
+        }
+        if (nowNanos - stillNanos < STALL_NANOS || !queued()) return KICK_NONE
+        watchUntilNanos = nowNanos // once per resume
+        kickPlayAtNanos = nowNanos + KICK_GAP_NANOS
+        log(
+            "resume-clock: the sink stood still for ${(nowNanos - stillNanos) / 1_000_000L}ms with audio " +
+                "queued after a ${watchPauseMs / 1000}s pause; pausing and starting it again",
+        )
+        return KICK_PAUSE
     }
 
     private fun held(rawUs: Long, nowNanos: Long, rate: Double): Long {
@@ -209,6 +263,14 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
         /** Every resume after a pause at least this long gets its summary line, held or not. */
         const val SUMMARY_MIN_PAUSE_MS = 2_000L
         const val SUMMARY_AFTER_NANOS = 10_000_000_000L
+
+        /** [KO] pause1212: what [stall] answers, and its windows. */
+        const val KICK_NONE = 0
+        const val KICK_PAUSE = 1
+        const val KICK_PLAY = 2
+        const val STALL_NANOS = 2_500_000_000L
+        const val KICK_GAP_NANOS = 500_000_000L
+        const val STALL_WATCH_NANOS = 15_000_000_000L
 
         private const val MIN_SPEED = 0.1
         private const val MAX_SPEED = 8.0
