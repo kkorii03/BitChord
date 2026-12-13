@@ -90,11 +90,28 @@ class KoResumeStallLyricClockTest {
     }
 
     @Test
-    fun `a starved sink is Media3's rebuffer, not a stall`() {
+    fun `a sink that says it played everything but stands still is still started again`() {
+        // 12-13 16:53:21 (vc244): `released a 4000ms hold (sink drained)` 0.76 s after the resume,
+        // so hasPendingData() was false, yet the song stayed silent until the listener's pause and
+        // play; 16:37:19 `sinceBuffer=5890ms`. The old gate on queued audio never fired.
+        val sink = Sink()
+        val stoppedAt = sink.playThenPause(877_000)
+        sink.queued = false
+        sink.resume()
+        repeat(1_500) { sink.poll(stoppedAt + 4_000) }
+        assertEquals(sink.kicks.toString(), listOf(KoResumeCeiling.KICK_PAUSE, KoResumeCeiling.KICK_PLAY), sink.kicks.map { it.first })
+        assertTrue("paused at ${sink.kicks[0].second}ms", sink.kicks[0].second in 2_500L..2_700L)
+        assertTrue(sink.lines.toString(), sink.lines.any { it.contains("stood still") && it.contains("queued=false") })
+    }
+
+    @Test
+    fun `Media3's own rebuffer stops the sink and is not a stall`() {
         val sink = Sink()
         val stoppedAt = sink.playThenPause(60_000)
         sink.queued = false
         sink.resume()
+        repeat(100) { sink.poll(stoppedAt) }
+        sink.clock.pause(sink.nowNanos) // STATE_BUFFERING: the renderers are stopped, so is the sink
         repeat(1_500) { sink.poll(stoppedAt) }
         assertTrue(sink.kicks.toString(), sink.kicks.isEmpty())
     }

@@ -159,9 +159,10 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
      *
      * This does that pause and play for them, once per resume: within [STALL_WATCH_NANOS] of a
      * start after a pause, a reading that has moved less than half the time elapsed for
-     * [STALL_NANOS] while [queued] says the sink still holds audio answers [KICK_PAUSE]; the first
-     * poll [KICK_GAP_NANOS] later answers [KICK_PLAY]. A starved sink (nothing queued) is Media3's
-     * own rebuffer, not this. Called from the renderer's position polls: no timer, no thread.
+     * [STALL_NANOS] answers [KICK_PAUSE]; the first poll [KICK_GAP_NANOS] later answers
+     * [KICK_PLAY]. [queued] is only reported in the log line (see pause1213 below). Media3's own
+     * rebuffer pauses the sink first, so it never gets here. Called from the renderer's position
+     * polls: no timer, no thread.
      */
     fun stall(rawUs: Long, nowNanos: Long, queued: () -> Boolean): Int {
         if (stopped) return KICK_NONE
@@ -179,12 +180,17 @@ class KoResumeCeiling(private val log: (String) -> Unit = {}) {
             stillNanos = nowNanos
             return KICK_NONE
         }
-        if (nowNanos - stillNanos < STALL_NANOS || !queued()) return KICK_NONE
+        // [KO] pause1213: no "audio queued" gate. 12-13 16:37 and 16:53 (vc244, same phone and
+        // route) the wedged sink answered hasPendingData()=false (`released a 4000ms hold (sink
+        // drained)` 0.76 s after the resume) while it took no buffer for 5.9 s (`sinceBuffer=5890ms`)
+        // and played nothing; the gate kept the restart from ever firing. Media3's own rebuffer
+        // stops the sink (pause), which [stopped] already leaves alone.
+        if (nowNanos - stillNanos < STALL_NANOS) return KICK_NONE
         watchUntilNanos = nowNanos // once per resume
         kickPlayAtNanos = nowNanos + KICK_GAP_NANOS
         log(
-            "resume-clock: the sink stood still for ${(nowNanos - stillNanos) / 1_000_000L}ms with audio " +
-                "queued after a ${watchPauseMs / 1000}s pause; pausing and starting it again",
+            "resume-clock: the sink stood still for ${(nowNanos - stillNanos) / 1_000_000L}ms (queued=${queued()}) " +
+                "after a ${watchPauseMs / 1000}s pause; pausing and starting it again",
         )
         return KICK_PAUSE
     }
