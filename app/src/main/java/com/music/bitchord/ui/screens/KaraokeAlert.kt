@@ -31,11 +31,9 @@ fun KaraokeAlertHost(hazeState: HazeState) {
         onConfirm = {
             KaraokeAlert.asking = false
             AppSettings.setKaraokeFeature(true)
-            // [KO] karaoke-early-model: fetch the stems model now (Wi-Fi only) so the
-            // first mic tap does not also wait for the download; the mic still forces it.
-            if (!com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported.value &&
-                AppSettings.meteredConnection.value != true
-            ) {
+            // [KO] karaoke-early-model: fetch the stems model now so the first
+            // mic tap does not also wait for the download (any connection).
+            if (!com.music.bitchord.playback.karaoke.KaraokeDevice.unsupported.value) {
                 com.music.bitchord.playback.smart.AutomixModels.downloadKaraoke()
             }
         },

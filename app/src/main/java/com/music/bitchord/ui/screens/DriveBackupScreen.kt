@@ -302,22 +302,7 @@ fun DriveBackupScreen(
             enabled = { ready },
             onSelect = DriveBackup::setFrequency,
         )
-        SettingsGroup {
-            SettingsRow(
-                icon = SfIcons.SignalCellularAlt,
-                title = stringResource(R.string.drive_over_cellular),
-                subtitle = stringResource(R.string.drive_over_cellular_subtitle),
-                enabled = ready,
-                trailing = {
-                    IosSwitch(
-                        checked = settings.overCellular,
-                        onCheckedChange = DriveBackup::setOverCellular,
-                        enabled = ready,
-                    )
-                },
-                onClick = { DriveBackup.setOverCellular(!settings.overCellular) },
-            )
-        }
+        // [KO] no-metered-gates: no "over cellular" switch; backups run on any connection.
 
         // ---- Devices --------------------------------------------------------
         if (connected && !settings.needsSignIn) {

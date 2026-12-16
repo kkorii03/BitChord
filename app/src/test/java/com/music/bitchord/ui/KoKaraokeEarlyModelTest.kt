@@ -25,8 +25,9 @@ class KoKaraokeEarlyModelTest {
     }
 
     @Test
-    fun theEarlyFetchStaysOffMeteredAndUnsupportedPhones() {
-        assertTrue("no 27 MB fetch on mobile data before the mic asks", confirm.contains("meteredConnection.value != true"))
+    fun theEarlyFetchStaysOffUnsupportedPhones() {
+        // 12-17: the user has unlimited data, so the fetch runs on any connection.
+        assertTrue("no Wi-Fi-only condition", !confirm.contains("meteredConnection"))
         assertTrue("a phone too slow for Karaoke fetches nothing", confirm.contains("KaraokeDevice.unsupported.value"))
     }
 }

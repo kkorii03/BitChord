@@ -1316,7 +1316,7 @@ object AppSettings {
         migrateDownloadQuality()
         migrateHqAutomationDefaults(hadSettingsBeforeMigrations)
         downloadQuality.value = readDownloadQuality()
-        wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
+        wifiOnlyDownloads.value = false // [KO] no-metered-gates: never Wi-Fi only
         KoAppSettings.readHqSettings() // [KO] hq automation
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
@@ -1643,7 +1643,10 @@ object AppSettings {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
         val refresh = {
             meteredConnection.value = runCatching {
-                if (manager.activeNetwork == null) null else manager.isActiveNetworkMetered
+                // [KO] no-metered-gates: the user has unlimited mobile data, so any
+                // connected network counts as unmetered (no Wi-Fi-only paths).
+                // null still means offline.
+                if (manager.activeNetwork == null) null else false
             }.getOrNull()
         }
         refresh()
@@ -1734,9 +1737,12 @@ object AppSettings {
         prefs.edit().putString(KEY_QUALITY_DOWNLOAD, value.name).apply()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun setWifiOnlyDownloads(value: Boolean) {
-        wifiOnlyDownloads.value = value
-        prefs.edit().putBoolean(KEY_WIFI_ONLY_DOWNLOADS, value).apply()
+        // [KO] no-metered-gates: Wi-Fi-only downloads are gone (unlimited data);
+        // an imported or old setting cannot turn them back on.
+        wifiOnlyDownloads.value = false
+        prefs.edit().putBoolean(KEY_WIFI_ONLY_DOWNLOADS, false).apply()
     }
 
     fun setAutoRedownloadMvSound(value: Boolean) =

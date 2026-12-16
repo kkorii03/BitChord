@@ -483,8 +483,10 @@ object DriveBackup {
         return if (maker.isBlank() || model.startsWith(maker, ignoreCase = true)) model else "$maker $model"
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun constraints(cellular: Boolean) = Constraints.Builder()
-        .setRequiredNetworkType(if (cellular) NetworkType.CONNECTED else NetworkType.UNMETERED)
+        // [KO] no-metered-gates: back up over any connection (unlimited data).
+        .setRequiredNetworkType(NetworkType.CONNECTED)
         .setRequiresBatteryNotLow(true)
         .setRequiresStorageNotLow(true)
         .build()

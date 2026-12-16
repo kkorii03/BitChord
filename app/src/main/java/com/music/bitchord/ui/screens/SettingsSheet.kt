@@ -636,16 +636,8 @@ fun SettingsScreen(
                         onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_WIFI)
                     }
                 }
-                val onMobileDataTitle = stringResource(R.string.on_mobile_data)
-                row(onMobileDataTitle, "cellular", "streaming quality") {
-                    KoCellularQualityRow(
-                            onMobileDataTitle,
-                            cellularQuality.localizedLabel(),
-                            badge = stringResource(R.string.in_use).takeIf { metered == true },
-                        ) { // [KO] cellular-quality
-                        onOpenChoice(SettingsChoiceKind.AUDIO_QUALITY_CELLULAR)
-                    }
-                }
+                // [KO] no-metered-gates: no mobile-data quality row; every
+                // connection counts as unmetered and uses the row above.
                 // Sits with the quality ceilings rather than with Playback: it
                 // decides which version of a track gets fetched, the same question
                 // the two rows above answer, and not how one is played back.
@@ -694,17 +686,7 @@ fun SettingsScreen(
                     onClick = { onOpenChoice(SettingsChoiceKind.DOWNLOAD_QUALITY) },
                 )
             }
-            // Reads as part of Download quality above it, not as a setting
-            // of its own — same treatment as Play animated cover over
-            // cellular gets under Animated cover art.
-            val downloadWifiOnlyTitle = stringResource(R.string.download_wifi_only)
-            row(downloadWifiOnlyTitle, "wi-fi", "cellular", divided = false) {
-                SettingsSubRow(
-                    title = downloadWifiOnlyTitle,
-                    checked = wifiOnlyDownloads,
-                    onCheckedChange = AppSettings::setWifiOnlyDownloads,
-                )
-            }
+            // [KO] no-metered-gates: no "Download over Wi-Fi only" row.
             KoDownloadExtrasRows() // [KO] download-extras
             val exportDownloadsTitle = stringResource(R.string.export_compatible_downloads)
             row(exportDownloadsTitle, "music folder") {
@@ -1460,14 +1442,7 @@ fun SettingsScreen(
             // plays, so on cellular this is not a one-time video cost but
             // that cost repeated on every loop — see AppSettings.canvasOverCellular.
             if (animatedCanvas) {
-                val coverCellularTitle = stringResource(R.string.animated_cover_cellular)
-                row(coverCellularTitle, "canvas", "cellular", divided = false) {
-                    SettingsSubRow(
-                        title = coverCellularTitle,
-                        checked = canvasOverCellular,
-                        onCheckedChange = AppSettings::setCanvasOverCellular,
-                    )
-                }
+                // [KO] no-metered-gates: no "over cellular" row; clips play on any connection.
                 KoVideoCanvasRow() // [KO] video-canvas
                 val spotifyCanvasTitle = stringResource(R.string.integrate_spotify_canvas)
                 row(spotifyCanvasTitle, "spotify", "canvas", divided = false) {
