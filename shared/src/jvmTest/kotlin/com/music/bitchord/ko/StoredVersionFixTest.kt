@@ -177,9 +177,14 @@ class StoredVersionFixTest {
           }
         } ] }"""
         val row = InnertubeParser.collectSongsDeep(Json.parseToJsonElement(json)).single()
-        assertFalse(row.isVideo)
+        // up111: upstream 1.11 (e3ca1eaa0) lets YouTube's stated type beat the
+        // art's shape, so a fresh OMV row now parses as a video. The type must
+        // still be kept, and a row saved as a song before 1.11 (isVideo=false)
+        // must still be found by the stored-version fix.
+        assertTrue(row.isVideo)
         assertEquals(omv, row.musicVideoType)
-        assertEquals("type", KoStoredVersionFix.suspicion(row, downloaded = false))
+        assertEquals(null, KoStoredVersionFix.suspicion(row, downloaded = false))
+        assertEquals("type", KoStoredVersionFix.suspicion(row.copy(isVideo = false), downloaded = false))
     }
 
     // ── the page's own runtime consensus ──
