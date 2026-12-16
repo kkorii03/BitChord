@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1812,10 +1813,10 @@ internal fun LyricsSkeleton(modifier: Modifier = Modifier, topPadding: Dp = 40.d
                                 .drawWithCache {
                                     val full = column.toPx()
                                     val band = full * 0.45f
-                                    val brush = if (sweep == null) {
-                                        Brush.horizontalGradient(
-                                            colors = listOf(Color.White.copy(alpha = 0.10f)),
-                                        )
+                                    val brush: Brush = if (sweep == null) {
+                                        // [KO] one colour is a solid fill: a one-stop gradient
+                                        // throws while drawing (low power / reduced animation crash).
+                                        SolidColor(Color.White.copy(alpha = 0.10f))
                                     } else {
                                         val startX = -band + sweep.value * (full + band * 2)
                                         Brush.horizontalGradient(
