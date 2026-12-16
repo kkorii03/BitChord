@@ -598,6 +598,117 @@ object SourceResolver {
         return remembered
     }
 
+    /**
+     * The audio row an enabled addon holds for [target], for "Replace music
+     * videos with tracks", or null when no addon has it.
+     *
+     * A row, not a stream: the caller is replacing a music-video queue entry
+     * with the catalogue track, and the ordinary playback path resolves and
+     * upgrades the stream from it later. Nothing is length-checked here beyond
+     * [TrackMatcher]'s own comparison, so the same file checks that guard every
+     * other addon stream still run when this row actually plays.
+     *
+     * Every addon is asked at once, so two catalogues cost the quicker one's
+     * round trip rather than the sum. A video target is matched with
+     * [TrackMatcher.bestOfficialAudioForVideo] after the ordinary matcher,
+     * because a music video can legitimately run longer than its audio release.
+     */
+    suspend fun addonAudioFor(target: TrackMatcher.Target): Song? {
+        if (target.title.isBlank()) return null
+        // [KO] up111: a row the fork will not convert is not converted here
+        // either. The YouTube half of this lookup (YtMusicRepository.resolveAudio)
+        // already refuses a cover; this path sees only a Target, so the caller
+        // should use the [Song] overload below, which applies that rule.
+        val addons = SourceRegistry.activeForPlayback().filter { it.kind == SourceKind.ADDON }
+        if (addons.isEmpty()) return null
+        return audioTrackAcross(addons, target)
+    }
+
+    /**
+     * [KO] up111: [addonAudioFor] for a queue row. A cover (or live/stage
+     * upload read as one) plays as itself: its "audio version" is the song it
+     * covers, someone else's recording, and the addon path may not swap a
+     * video row's sound for a different recording. Same rule as
+     * YtMusicRepository.resolveAudio / KoAudioSwitch.audioSwitchRow.
+     */
+    suspend fun addonAudioFor(video: Song): Song? {
+        if (com.music.bitchord.data.cover.CoverTitles.isCover(video)) return null
+        return addonAudioFor(TrackMatcher.targetOf(video))
+    }
+
+    /**
+     * The same lookup as [addonAudioFor], over [sources] rather than the
+     * registry. Kept separate so the race can be tested without a configured
+     * source list.
+     */
+    internal suspend fun audioTrackAcross(
+        sources: List<MusicSource>,
+        target: TrackMatcher.Target,
+    ): Song? = coroutineScope {
+        val queries = TrackMatcher.queries(target)
+        if (queries.isEmpty()) return@coroutineScope null
+        val rank = sources.withIndex().associate { (index, source) -> source to index }
+        val request = requestForNow()
+        val running: MutableList<Deferred<Pair<MusicSource, Song?>>> = sources.map { source ->
+            async {
+                source to searchAudioTrack(source, queries, target, request)
+            }
+        }.toMutableList()
+        try {
+            while (running.isNotEmpty()) {
+                val first = select<Deferred<Pair<MusicSource, Song?>>> {
+                    running.forEach { candidate -> candidate.onAwait { candidate } }
+                }
+                // Fold in anything that crossed the line while that one was
+                // awaited, so registry order still decides between answers
+                // that arrived together.
+                val ready = listOf(first) + running.filter { it !== first && it.isCompleted }
+                running.removeAll(ready.toSet())
+                val winner = ready
+                    .map { it.await() }
+                    .filter { it.second != null }
+                    .minByOrNull { rank.getValue(it.first) }
+                if (winner != null) return@coroutineScope winner.second
+            }
+            null
+        } finally {
+            running.forEach { it.cancel() }
+        }
+    }
+
+    private suspend fun searchAudioTrack(
+        source: MusicSource,
+        queries: List<String>,
+        target: TrackMatcher.Target,
+        request: StreamRequest,
+    ): Song? {
+        for (query in queries) {
+            val candidates = attempt(source) {
+                source.search(
+                    query,
+                    limit = MATCH_CANDIDATES,
+                    request = request,
+                    target = target,
+                )
+            } ?: return null
+            val audio = candidates.filterNot { it.isVideo }
+            // [KO] up111: the same performer only, as the fork's own audio
+            // switch adopts (KoAudioSwitch.adoptBest -> bestSameArtist). The
+            // plain matcher can take another artist's recording of the title,
+            // which for a video row is a different recording, not its audio.
+            // A loose match (title only contains the wanted one, or no
+            // performer to compare) is refused here: KoAudioSwitch adopts it
+            // only with an UnprovenVersions sound check, which this path lacks.
+            TrackMatcher.bestSameArtist(audio, target)
+                ?.takeUnless { TrackMatcher.restsOnLooseEvidence(it, target) }
+                ?.let { return it }
+            if (target.isVideo) {
+                TrackMatcher.bestOfficialAudioForVideo(audio, target)?.let { return it }
+            }
+        }
+        return null
+    }
+
     suspend fun blockedStartStream(
         target: TrackMatcher.Target,
         timeoutMs: Long,

@@ -251,4 +251,7 @@
     <string name="tv_set_up_later">Set Up Later</string>
     <string name="tv_start_listening">Start Listening</string>
     <string name="tv_unknown_artist">Unknown Artist</string>
+    <!-- [KO] up111: used by TvSettingsScreen (Automix model row) -->
+    <string name="downloading_progress">Downloading · %1$d%%</string>
+    <string name="download_failed">Download failed</string>
 </resources>

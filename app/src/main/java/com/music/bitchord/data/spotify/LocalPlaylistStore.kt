@@ -176,6 +176,21 @@ object LocalPlaylistStore {
         persistAsync(updated)
     }
 
+    /** Puts [song] at the end of the playlist at [browseId], unless it is there already. */
+    fun addSong(browseId: String, song: Song) {
+        val target = getPlaylist(browseId)?.id ?: return
+        val updated = _playlists.value.map { playlist ->
+            if (playlist.id != target || playlist.songs.any { it.videoId == song.videoId }) {
+                playlist
+            } else {
+                playlist.copy(songs = playlist.songs + song)
+            }
+        }
+        _playlists.value = updated
+        // [KO] through the single writer like every other edit (not a commit on the caller thread).
+        persistAsync(updated)
+    }
+
     fun getPlaylist(id: String): LocalPlaylist? {
         ensureLoaded()
         val cleanId = id.removePrefix("local:playlist:").removePrefix("VL")

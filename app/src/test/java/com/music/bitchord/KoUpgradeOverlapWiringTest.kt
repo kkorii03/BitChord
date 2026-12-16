@@ -52,7 +52,7 @@ class KoUpgradeOverlapWiringTest {
     fun `top picks reads the core feed, not the first shelf on screen`() {
         val model = source("ui/MainViewModel.kt")
         assertTrue(model.contains("homeFeedJob = launch {"))
-        val picks = model.substringAfter("suspend fun buildTopPicks()").substringBefore("\n    }")
+        val picks = model.substringAfter("suspend fun buildTopPicks(").substringBefore("\n    }")
         val join = picks.indexOf("homeFeedJob?.join()")
         assertTrue(picks.indexOf("withTimeoutOrNull(8_000L)") in 0 until join)
         assertTrue(picks.indexOf("_home.first {") > join)

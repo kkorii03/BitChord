@@ -2,6 +2,7 @@ package com.music.bitchord.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.ko.KoSongActionsSheet
@@ -35,7 +36,12 @@ fun SongActionsMenu(
     inLibrary: Boolean = false,
     onAddToPlaylist: () -> Unit,
     onOpenAlbum: (String) -> Unit,
-    onOpenArtist: (String) -> Unit,
+    /**
+     * Every credited artist whose own page can be opened, in byline order —
+     * see [openableArtists]. The host decides whether one artist opens
+     * straight away or a collaboration gets a picker.
+     */
+    onOpenArtist: (List<ArtistRef>) -> Unit,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**

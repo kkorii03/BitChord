@@ -14,6 +14,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     PERFORMANCE(R.string.performance),
     LOCAL_MUSIC(R.string.local_music),
     STORAGE(R.string.storage),
+    NETWORK(R.string.network), // [KO] up111: upstream app-wide proxy page
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
@@ -30,6 +31,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             PERFORMANCE -> SfIcons.Performance
             LOCAL_MUSIC -> SfIcons.LibraryMusic
             STORAGE -> SfIcons.Storage
+            NETWORK -> SfIcons.Dns
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language

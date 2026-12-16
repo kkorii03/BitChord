@@ -194,6 +194,7 @@ object TrackMatcher {
         ranked(candidates, target).firstOrNull()
 
     fun bestSameArtist(candidates: List<Song>, target: Target) = KoTrackMatcher.bestSameArtist(candidates, target) // [KO] bestSameArtist
+    fun restsOnLooseEvidence(candidate: Song, target: Target) = KoTrackMatcher.restsOnLooseEvidence(candidate, target) // [KO] up111 addon audio rows
     internal fun namesTheSameArtist(wanted: String, got: String) = KoTrackMatcher.namesTheSameArtist(wanted, got) // [KO] namesTheSameArtist
     internal fun sharesArtistChannel(target: Target, candidate: Song) = KoTrackMatcher.sharesArtistChannel(target, candidate) // [KO] sharesArtistChannel
     internal fun sharesRelease(target: Target, candidate: Song) = KoTrackMatcher.sharesRelease(target, candidate) // [KO] sharesRelease

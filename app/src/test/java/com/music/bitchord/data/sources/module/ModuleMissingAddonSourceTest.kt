@@ -39,7 +39,7 @@ class ModuleMissingAddonSourceTest {
         server.enqueue(MockResponse().setResponseCode(404))
         val url = server.url("/gone-flac.js").toString()
         val module = SpineModule(id = "gone-flac", name = "Gone", download = url)
-        val manager = ModuleManager()
+        val manager = ModuleManager("test-source") // [KO] up111: upstream keys engines by source id
 
         val first = manager.loadModule(module)
         val second = manager.loadModule(module)

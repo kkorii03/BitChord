@@ -88,6 +88,11 @@ data class Song(
      */
     val isVideoOrigin: Boolean = isVideo,
     /**
+     * A podcast episode rather than music, by the type YouTube's own row
+     * states. Replay leaves these off its charts and counts only their minutes.
+     */
+    val isPodcast: Boolean = false,
+    /**
      * This track's identity *within one playlist*, which is not its [videoId]:
      * the same song added twice is two entries with two set-video-ids, and
      * removing one of them is only expressible in those terms. Present only on
@@ -763,6 +768,18 @@ data class HomeFeed(
     val shelves: List<HomeShelf>,
     val continuation: String?,
     val source: HomeSource = HomeSource.MUSIC,
+    /** The mood chips across the top of YouTube Music's Home; only the first page has them. */
+    val chips: List<HomeChip> = emptyList(),
+)
+
+/**
+ * One of the chips across the top of YouTube Music's Home: Energize, Workout,
+ * Relax, Podcasts and the rest. They're the server's own, named in the
+ * listener's language. [params] asks FEmusic_home for that chip's feed.
+ */
+data class HomeChip(
+    val title: String,
+    val params: String,
 )
 
 /** The result of [mergeHomeShelves]: the page to show and the titles carried over from it. */

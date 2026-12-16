@@ -91,7 +91,7 @@ class SpotifyImportMatchTest {
         val create = vm.substringAfter("fun createPlaylistWithVideoIds(").substringBefore("\n    fun ")
         assertTrue("the chunks after the first 50 must go through addInChunks", create.contains("addInChunks("))
         assertFalse("a chunk's Result must not be thrown away", create.contains(".chunked(50).forEach"))
-        assertTrue("the card counts only the songs that were added", create.contains("videoIds.size - missing"))
+        assertTrue("the card counts only the songs that were added", create.contains("batches.sumOf { it.size } - missing"))
         assertTrue("the caller is told how many were refused", create.contains("created.title, false, missing)"))
         val activity = File(root, "$base/java/com/music/bitchord/MainActivity.kt").readText()
         assertTrue("the import notice says how many were refused", activity.contains("R.string.spotify_import_partial"))

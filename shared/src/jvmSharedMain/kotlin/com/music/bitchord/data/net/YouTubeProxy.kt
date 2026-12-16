@@ -278,21 +278,34 @@ object YouTubeProxy {
      * host and port; every other request falls through (null) untouched.
      */
     private object SocksAuthenticator : Authenticator() {
-        override fun getPasswordAuthentication(): PasswordAuthentication? {
-            val config = current
-            if (!config.usable || config.mode != ProxyMode.SOCKS5) return null
-            if (requestorType != java.net.Authenticator.RequestorType.PROXY) return null
-            if (config.username.isEmpty()) return null
-            // The SOCKS5 handshake names the server it is talking to; only the
-            // configured pair may receive this credential, backup included.
-            val primary = requestingPort == config.port &&
-                requestingHost.equals(config.host, ignoreCase = true)
-            val backup = config.backupUsable &&
-                requestingPort == config.backupPort &&
-                requestingHost.equals(config.backupHost, ignoreCase = true)
-            if (!primary && !backup) return null
-            return PasswordAuthentication(config.username, config.password.toCharArray())
-        }
+        // [KO] up111: java.net.Authenticator has one default, and upstream's
+        // ProxyRouter installs its own for an app-wide/addon SOCKS5 login.
+        // Each installed authenticator asks its own endpoints first, then the
+        // other's; both answer only for their exact host and port.
+        override fun getPasswordAuthentication(): PasswordAuthentication? =
+            socksCredential(requestingHost, requestingPort, requestorType)
+                ?: com.music.bitchord.data.proxy.ProxyRouter.socksCredential(requestingHost, requestingPort)
+    }
+
+    /** The YouTube proxy's SOCKS5 login for [host]:[port], or null when that is not its endpoint. */
+    internal fun socksCredential(
+        host: String?,
+        port: Int,
+        type: java.net.Authenticator.RequestorType?,
+    ): PasswordAuthentication? {
+        val config = current
+        if (!config.usable || config.mode != ProxyMode.SOCKS5) return null
+        if (type != java.net.Authenticator.RequestorType.PROXY) return null
+        if (config.username.isEmpty()) return null
+        // The SOCKS5 handshake names the server it is talking to; only the
+        // configured pair may receive this credential, backup included.
+        val primary = port == config.port &&
+            host.equals(config.host, ignoreCase = true)
+        val backup = config.backupUsable &&
+            port == config.backupPort &&
+            host.equals(config.backupHost, ignoreCase = true)
+        if (!primary && !backup) return null
+        return PasswordAuthentication(config.username, config.password.toCharArray())
     }
 
     init {

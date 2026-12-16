@@ -18,8 +18,9 @@ class ReplayTopSongsKeepVideoTest {
         val start = source.indexOf("fun toSummary(")
         assertTrue("toSummary not found", start >= 0)
         val body = source.substring(start, source.indexOf("// The artist's own picture", start))
-        assertTrue("week branch must use entry.asSong()", "song = entry.asSong()," in body)
-        assertTrue("all-time branch must use it.asSong()", "song = it.asSong()," in body)
+        // Upstream 1.11 (dc868ee95) builds both the weekly and the all-time rows in one
+        // place, after ranking them by time and plays; that one place must use asSong().
+        assertTrue("ranked rows must use entry.asSong()", "song = entry.asSong()," in body)
         assertFalse("a bare Song( rebuild drops isVideo", Regex("""\bSong\(\s*videoId""").containsMatchIn(body))
     }
 }

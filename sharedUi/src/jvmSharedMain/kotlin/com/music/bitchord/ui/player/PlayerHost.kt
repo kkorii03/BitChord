@@ -169,6 +169,16 @@ interface PlayerHost {
     /** Make the watch the speaker. */
     fun selectWatchOutput() = Unit
 
+    /**
+     * BitChord on a PC on the same network (BitChord Connect): each paired one
+     * that is connected right now, to send the music to. Empty where there is
+     * no such thing.
+     */
+    val connectOutputs: StateFlow<List<ConnectOutputUi>> get() = NoConnect
+
+    /** Make that PC the speaker. */
+    fun selectConnectOutput(id: String) = Unit
+
     /** The device picker the output drawer's Cast row opens, in the pipeline dialog's card. */
     @Composable
     fun CastDialog(hazeState: HazeState, onDismiss: () -> Unit) = Unit
@@ -241,6 +251,20 @@ internal fun MusicVideoSurface(
 ) = PlayerPlatform.host.MusicVideo(videoId, fit, onRenderedChanged, modifier)
 
 private val NoWatch = MutableStateFlow(WatchOutputUi())
+private val NoConnect = MutableStateFlow(emptyList<ConnectOutputUi>())
+
+/** A PC running BitChord, as the output drawer draws it. */
+data class ConnectOutputUi(
+    val id: String,
+    /** What the PC calls itself: "KUSHAGRA-LAPTOP". */
+    val name: String,
+    /** laptop or desktop, for the icon. */
+    val form: String,
+    /** The music is on it now. */
+    val active: Boolean,
+    /** What it is playing by itself, when it is: shown under its name. */
+    val playing: String? = null,
+)
 
 private val NoMissingVideos = MutableStateFlow<Set<String>>(emptySet())
 
@@ -282,16 +306,21 @@ object PlayerPlatform {
 /** The settings the player reads, named and typed as the phone's AppSettings has them. */
 interface PlayerSettingsSource {
     val animatedCanvas: StateFlow<Boolean>
+    val disableArtistVideo: StateFlow<Boolean>
     val audioQualityCellular: StateFlow<AudioQuality>
     val audioQualityWifi: StateFlow<AudioQuality>
     val canvasOverCellular: StateFlow<Boolean>
     val fullBleedArtwork: StateFlow<Boolean>
+    /** Crops the full-bleed still cover to a 3:4 portrait, as a portrait animated cover is shown. */
+    val portraitCoverArt: StateFlow<Boolean>
     val showTotalDuration: StateFlow<Boolean>
     val hideSongStatus: StateFlow<Boolean>
     /** Hides the lyrics preview strip on the main and mini player screens. */
     val hideLyricsPreview: StateFlow<Boolean>
     val showQueueHistory: StateFlow<Boolean>
     val hideVolumeBar: StateFlow<Boolean>
+    /** Hides the drag handle at the top of the main player. */
+    val hidePlayerHandle: StateFlow<Boolean>
     /** Hide the device status bar while the player is up. Always false where there is none. */
     val hideStatusBar: StateFlow<Boolean>
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
@@ -325,6 +354,8 @@ interface PlayerSettingsSource {
      * there is nothing to say beyond [smartAnalysis].
      */
     val automixDetail: StateFlow<String?>
+    /** The phone is too hot for Automix to start analysing until it cools. */
+    val automixCooling: StateFlow<Boolean>
     val smartFadeEnabled: StateFlow<Boolean>
     val autoMixArtwork: StateFlow<AutoMixArtworkPreferences> get() = defaultAutoMixArtwork
     /** True only while an analysed Automix transition is audibly mixing two tracks. */
@@ -359,9 +390,21 @@ interface PlayerSettingsSource {
     /** Continue a video-song station with other video songs. */
     val videoRadioEnabled: StateFlow<Boolean> get() = NoVideoRadio
 
+    /** Karaoke turned on in Settings (beta): the lyrics view offers it only then. */
+    val karaokeFeature: StateFlow<Boolean>
+    /** Karaoke, for this session only (SPEC.md). */
+    val karaokeEnabled: StateFlow<Boolean>
+    /** Karaoke's four levels, each 0..1, kept across launches. */
+    val karaokeMix: StateFlow<KaraokeMix>
+    val karaokeStatus: StateFlow<KaraokeStatus>
+    /** This device can't run Karaoke: too little memory, or timed too slow for it. */
+    val karaokeUnsupported: StateFlow<Boolean>
+
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLyricsOffsetMs(value: Int)
     fun setVideoRadioEnabled(value: Boolean) = Unit
+    fun setKaraokeEnabled(on: Boolean)
+    fun setKaraokeLevel(stem: KaraokeStem, value: Float)
     /** Whether the mix popup is up, so the host lays out [smartMixPreview] for it. */
     fun setMixViewOpen(open: Boolean)
 }

@@ -57,7 +57,9 @@ internal fun cleartextAddonRefusal(url: String, cleartextAllowed: Boolean): Stri
     val parsed = url.toHttpUrlOrNull() ?: return null
     if (!cleartextAllowed && parsed.scheme == "http") {
         // [KO] shown on the sources screen, so in Korean like the other refusals here.
-        return "애드온 주소는 HTTPS여야 합니다. 이 빌드의 네트워크 정책이 일반 HTTP를 막습니다"
+        // up111: upstream 1.11 lets plain HTTP through for an addon on this
+        // phone or the local network, so the refusal says so.
+        return "애드온 주소는 HTTPS여야 합니다. 일반 HTTP는 이 휴대폰이나 로컬 네트워크(예: 192.168.x.x)에 있는 애드온에서만 작동합니다"
     }
     return null
 }
@@ -108,7 +110,7 @@ object SourceFormats {
      *     over a missing description of something that demonstrably functions.
      */
     suspend fun identify(rawUrl: String): Result<DetectedFormat> = withContext(Dispatchers.IO) {
-        val url = rawUrl.trim().trimEnd('/')
+        val url = AddonUrlCodec.resolve(rawUrl).trim().trimEnd('/')
         if (url.toHttpUrlOrNull() == null) {
             return@withContext Result.success(
                 DetectedFormat.Unsupported("BitChord가 열 수 있는 웹 주소가 아닙니다"),

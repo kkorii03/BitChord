@@ -15,19 +15,21 @@ import org.junit.Test
 class SettingsForkRegressionTest {
 
     @Test
-    fun genreRowStaysOffAndClosedWithoutLastfmKey() {
+    fun genreRowFollowsSettingWithoutLastfmKey() {
         val block = source("app/src/main/java/com/music/bitchord/ui/screens/SettingsSheet.kt")
             .substringAfter("val workOutGenresTitle")
             .substringBefore("val exportDataTitle")
 
+        // 1.11 reads genres from MusicBrainz (ArtistFacts.genresAvailable no
+        // longer needs a key), so a key gate would leave the row stuck off.
         assertTrue(
-            "without a Last.fm key the genre switch must read off, as it did on 1.8",
-            block.contains("checked = replayGenres && genresSupported"),
+            "the genre switch must follow the setting alone",
+            block.contains("checked = replayGenres,"),
         )
         assertEquals(
-            "the row and its switch must both be disabled without a key",
-            2,
-            Regex("enabled = genresSupported").findAll(block).count(),
+            "no Last.fm key gate may remain on the row",
+            0,
+            Regex("genresSupported").findAll(block).count(),
         )
     }
 

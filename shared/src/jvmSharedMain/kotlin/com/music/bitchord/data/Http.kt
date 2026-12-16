@@ -1,5 +1,7 @@
 package com.music.bitchord.data
 
+import com.music.bitchord.data.proxy.ProxyRouter
+import okhttp3.Authenticator
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -10,8 +12,13 @@ import okio.BufferedSource
 import okio.ForwardingSource
 import okio.Source
 import okio.buffer
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -156,10 +163,70 @@ object Http {
         override fun lookup(hostname: String): List<InetAddress> = ipv4First(Dns.SYSTEM.lookup(hostname))
     }
 
+    // Declared before [buildClient] runs for [baseClient]: object properties
+    // initialise in order, and a null selector would crash at startup.
+    /**
+     * [KO] up111: one selector for both proxies. A host inside the YouTube
+     * proxy's scope keeps the fork's decision (health bypass, backup route,
+     * Korea gate) untouched; every other host asks upstream's [ProxyRouter].
+     * When the router has nothing to say ([Proxy.NO_PROXY]), the YouTube
+     * selector's own answer is used, which is the device-wide proxy if one is
+     * set ([YouTubeProxy]'s normalConnection), as before the merge.
+     */
+    private val routedProxySelector: ProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            if (uri == null) return listOf(Proxy.NO_PROXY)
+            val youTube = com.music.bitchord.data.net.YouTubeProxy
+            if (youTube.matches(uri.toString())) return youTube.proxySelector.select(uri)
+            val routed = ProxyRouter.selector.select(uri)
+            if (routed.any { it != Proxy.NO_PROXY }) return routed
+            return youTube.proxySelector.select(uri)
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) {
+            if (uri == null) return
+            com.music.bitchord.data.net.YouTubeProxy.proxySelector.connectFailed(uri, sa, ioe)
+        }
+    }
+
+    /**
+     * [KO] up111: [ProxyRouter] alone, for [directClient]. Where the router
+     * has nothing to say ([Proxy.NO_PROXY]) the device-wide proxy is kept, as
+     * the fork's direct client did before the merge (it had no selector, so
+     * OkHttp used [ProxySelector.getDefault]).
+     */
+    private val routerOrDeviceProxySelector: ProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            if (uri == null) return listOf(Proxy.NO_PROXY)
+            val routed = ProxyRouter.selector.select(uri)
+            if (routed.any { it != Proxy.NO_PROXY }) return routed
+            return runCatching { getDefault()?.select(uri) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf(Proxy.NO_PROXY)
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+    }
+
+    /**
+     * [KO] up111: the same split as [routedProxySelector]. The YouTube proxy's
+     * authenticator knows its proxy only by port, so it is asked only for a
+     * URL inside its scope; any other host went to [ProxyRouter]'s route (or
+     * the device proxy) and must not receive the YouTube proxy login.
+     */
+    private val routedProxyAuthenticator: Authenticator = Authenticator { route, response ->
+        val youTube = com.music.bitchord.data.net.YouTubeProxy
+        if (youTube.matches(response.request.url.toString())) {
+            youTube.proxyAuthenticator.authenticate(route, response)
+        } else {
+            ProxyRouter.proxyAuthenticator.authenticate(route, response)
+        }
+    }
+
     // [KO] up1101: the WebDAV credential is no longer part of the base stack.
     // Each client below that should carry it adds [webDavInterceptor] itself;
     // [transportClient] never does (upstream 27df62c0e).
-    private fun buildClient(withProxy: Boolean): OkHttpClient = OkHttpClient.Builder()
+    private fun buildClient(withProxy: Boolean, withRouter: Boolean = true): OkHttpClient = OkHttpClient.Builder()
         .dns(ipv4FirstDns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -172,11 +239,20 @@ object Http {
         // Both answer from mutable state, so a settings change needs no rebuild.
         // The metadata client's own four-second connect bound (see Innertube)
         // is what keeps a dead proxy from stalling Home.
+        // [KO] up111: upstream 1.11's [ProxyRouter] (app-wide proxy plus each
+        // addon's own route) is asked for every host the YouTube proxy does
+        // not claim. The selector is asked once per connection, so a proxy
+        // change takes effect for new connections without rebuilding every
+        // client that was derived from this one.
         .apply {
             if (withProxy) {
-                proxySelector(com.music.bitchord.data.net.YouTubeProxy.proxySelector)
-                proxyAuthenticator(com.music.bitchord.data.net.YouTubeProxy.proxyAuthenticator)
+                proxySelector(routedProxySelector)
+                proxyAuthenticator(routedProxyAuthenticator)
+            } else if (withRouter) {
+                proxySelector(routerOrDeviceProxySelector)
+                proxyAuthenticator(ProxyRouter.proxyAuthenticator)
             }
+            if (withRouter) addInterceptor(ProxyRouter.failClosedInterceptor)
         }
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
@@ -204,6 +280,10 @@ object Http {
     /**
      * The same stack without any proxy, for the one direct retry a request
      * makes when the proxy route is found dead.
+     *
+     * [KO] up111: "without the YouTube proxy". Upstream's [ProxyRouter]
+     * (app-wide proxy, per-addon routes) still applies, because a listener who
+     * set one has asked not to be routed around it.
      */
     internal val directClient: OkHttpClient = buildClient(withProxy = false).newBuilder()
         .addInterceptor(webDavInterceptor)
@@ -218,9 +298,33 @@ object Http {
      * pool is the point: a direct socket to googlevideo must never be reused
      * for a request that has to arrive from somewhere else.
      */
-    val proxyMediaClient: OkHttpClient = buildClient(withProxy = false).newBuilder()
+    val proxyMediaClient: OkHttpClient = buildClient(withProxy = false, withRouter = false).newBuilder()
         .proxySelector(com.music.bitchord.data.net.YouTubeProxy.forceYouTubeProxySelector)
         .proxyAuthenticator(com.music.bitchord.data.net.YouTubeProxy.proxyAuthenticator)
         .addInterceptor(webDavInterceptor)
         .build()
+
+    /**
+     * Drops pooled connections after a proxy change.
+     *
+     * A kept-alive socket was opened through the old route; reusing it would
+     * quietly send the next request around the proxy the user just selected.
+     *
+     * [KO] up111: off the caller's thread, like [com.music.bitchord.data.net.YouTubeProxy]'s
+     * own eviction. Closing a pooled TLS socket writes its close_notify, and
+     * the registry and settings publish from the main thread, where Android
+     * kills the app for network I/O (crashed on the S24, ko-74). The direct
+     * client keeps its own pool, which may also hold a socket opened through
+     * the old route.
+     */
+    fun evictConnections() {
+        Thread({
+            runCatching {
+                client.connectionPool.evictAll()
+                directClient.connectionPool.evictAll()
+            }
+        }, "proxy-evict")
+            .apply { isDaemon = true }
+            .start()
+    }
 }

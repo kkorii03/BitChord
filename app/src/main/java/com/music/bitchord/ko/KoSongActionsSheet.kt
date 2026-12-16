@@ -93,8 +93,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.music.bitchord.data.cover.CoverTitles
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.ROW_ART_PX
+import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.SongOrigins
 import com.music.bitchord.data.model.artworkAt
@@ -181,7 +184,12 @@ internal fun KoSongActionsSheet(
     inLibrary: Boolean = false,
     onAddToPlaylist: () -> Unit,
     onOpenAlbum: (String) -> Unit,
-    onOpenArtist: (String) -> Unit,
+    /**
+     * Every credited artist whose own page can be opened, in byline order (upstream
+     * 1.11, see [openableArtists]); a cover hands only its singer. The host opens
+     * one straight away and gives a collaboration a picker.
+     */
+    onOpenArtist: (List<ArtistRef>) -> Unit,
     modifier: Modifier = Modifier,
     onRemoveFromPlaylist: (() -> Unit)? = null,
     /**
@@ -370,16 +378,27 @@ internal fun KoSongActionsSheet(
                 ) { onOpenAlbum(id) }
             }
             // A cover's singer is its uploader, which may be known from the
-            // cover fields even when the row carried no artist id.
-            when (val id = coverSingerChannelId(song)) {
-                null -> if (resolvingLinks) {
+            // cover fields even when the row carried no artist id. The page
+            // belongs to the singer, not to the cover byline's "원곡자 · 가수 커버"
+            // display string. Anything else hands every credited artist
+            // (upstream 1.11) so a collaboration gets the host's picker.
+            val creditedArtists = if (CoverTitles.isCover(song)) {
+                listOfNotNull(
+                    coverSingerChannelId(song)?.let { ArtistRef(CoverTitles.creditedArtist(song), it) },
+                )
+            } else {
+                song.openableArtists()
+            }
+            if (creditedArtists.isEmpty()) {
+                if (resolvingLinks) {
                     LoadingActionRow(SfIcons.Person, stringResource(R.string.open_artist), palette)
                 }
-                else -> ActionRow(
+            } else {
+                ActionRow(
                     SfIcons.Person,
                     stringResource(R.string.open_artist),
                     accent = palette.accent,
-                ) { onOpenArtist(id) }
+                ) { onOpenArtist(creditedArtists) }
             }
         }
 

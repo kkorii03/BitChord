@@ -135,7 +135,7 @@ object NerdStats {
         val showsLosslessBadge: Boolean
             get() = isLossless && !isSuspectedFakeLossless
 
-        /** Dolby Atmos decoded as E-AC-3 JOC; deliberately distinct from lossless. */
+        /** Dolby Atmos, carried as E-AC-3 JOC or AC-4; deliberately distinct from lossless. */
         val isDolbyAtmos: Boolean
             get() = isDolbyAtmosMime(mimeType)
 
@@ -231,7 +231,11 @@ object NerdStats {
         else java.math.BigDecimal(hz).movePointLeft(6).stripTrailingZeros().toPlainString() + " MHz"
 
     fun isDolbyAtmosMime(mimeType: String?): Boolean =
-        mimeType != null && (mimeType.endsWith("eac3-joc") || mimeType.endsWith("eac3"))
+        mimeType != null &&
+            (
+                mimeType.endsWith("eac3-joc") || mimeType.endsWith("eac3") ||
+                    mimeType.endsWith("ac4")
+            )
 
     fun isRawPcm(mimeType: String?): Boolean =
         mimeType != null && (mimeType == "audio/raw" || mimeType.endsWith("wav", ignoreCase = true) || mimeType == "audio/x-wav")
@@ -273,6 +277,7 @@ object NerdStats {
             mimeType.endsWith("vorbis", ignoreCase = true) -> "Vorbis"
             mimeType.endsWith("eac3-joc", ignoreCase = true) -> "E-AC-3 JOC"
             mimeType.endsWith("eac3", ignoreCase = true) -> "E-AC-3"
+            mimeType.endsWith("ac4", ignoreCase = true) -> "AC-4"
             mimeType.contains("/") -> mimeType.substringAfterLast("/").uppercase()
             else -> mimeType.uppercase()
         }

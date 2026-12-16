@@ -98,7 +98,7 @@ internal fun ProxySettingsSection() {
     val testSubtitle = when {
         testing -> stringResource(R.string.proxy_testing)
         result is ProxyConnectionTest.Result.Ok ->
-            stringResource(R.string.proxy_test_ok, result.shelves)
+            stringResource(R.string.proxy_test_ok_shelves, result.shelves)
         result is ProxyConnectionTest.Result.Gated -> stringResource(R.string.proxy_test_gated)
         result is ProxyConnectionTest.Result.Failed ->
             result.message?.let { stringResource(R.string.proxy_test_failed, it) }

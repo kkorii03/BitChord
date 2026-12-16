@@ -320,12 +320,16 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * work that setting exists to defer. The crossfade ticker asks again on
      * its next tick once power saving is off, so nothing here needs a timer.
      *
+     * Karaoke holds the mix the same way, and its own stem model needs every bit of
+     * the CPU it can get to stay ahead of playback; a pass running beside it would
+     * make it fall behind for a transition that cannot happen either.
+     *
      * Read fresh at every entry point and between the stages of a pass in
      * flight, rather than latched when the party starts, so joining one (or
      * power saving beginning) stops the work already running instead of only
      * the work not yet queued.
      */
-    private val stopped: Boolean get() = !BatteryPolicy.automixAnalysisActive(
+    private val stopped: Boolean get() = AppSettings.karaokeEnabled.value || !BatteryPolicy.automixAnalysisActive(
         lowPower = AppSettings.lowPower.value,
         inParty = ListenTogether.state.value.inParty,
     )
@@ -340,8 +344,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
     private val thermalWatch by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             context.getSystemService(PowerManager::class.java)?.let { power ->
-                thermalStatus = power.currentThermalStatus
-                power.addThermalStatusListener(Runnable::run) { thermalStatus = it }
+                noteThermal(power.currentThermalStatus)
+                power.addThermalStatusListener(Runnable::run) { noteThermal(it) }
             }
         }
     }
@@ -355,10 +359,15 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
      * left unmeasured gets a plain crossfade, and is measured on a later tick
      * once the phone has cooled. A pass already running finishes.
      */
+    private fun noteThermal(status: Int) {
+        thermalStatus = status
+        AppSettings.automixCooling.value = status >= PowerManager.THERMAL_STATUS_SEVERE
+    }
+
     private val overheated: Boolean
         get() {
             thermalWatch
-            return thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+            return AppSettings.automixCooling.value
         }
 
     /**
@@ -737,7 +746,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             )
             if (stopped || analysisCancel.isCancelled(trackId) || hasWindow(trackId, window)) return
             // [KO] Sampled before measuring: the models can land while it runs.
-            val modelsReady = AutomixModels.state.value == AutomixModels.State.Ready
+            // Automix's models only: State.Ready also waits for Karaoke's stems (up111 AU-R1).
+            val modelsReady = AutomixModels.automixPresent
             val analysis = if (headRendition != null) {
                 analyzeHead(trackId, uri, durationSeconds, headRendition)
             } else {

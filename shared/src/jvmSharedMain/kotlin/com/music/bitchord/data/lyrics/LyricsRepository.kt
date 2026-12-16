@@ -156,6 +156,74 @@ object LyricsRepository {
          */
         transcribe: Boolean = false,
     ): Result? {
+        // A hand-picked provider (one source) is the drawer's business, not
+        // an answer another device should be handed for this track.
+        if (sources.size <= 1) {
+            return answerLyrics(
+                videoId, title, artist, durationMs, album, sources, order, prioritizeSyllableSync, isrc,
+                onSourceStarted, onSourceResult, onSourceCancelled, isVideo, alternatives, artistKnown,
+                artistAliases, transcribe,
+            )
+        }
+        val answer = kotlinx.coroutines.CompletableDeferred<Result?>()
+        connectAnswers[videoId] = answer
+        return try {
+            answerLyrics(
+                videoId, title, artist, durationMs, album, sources, order, prioritizeSyllableSync, isrc,
+                onSourceStarted, onSourceResult, onSourceCancelled, isVideo, alternatives, artistKnown,
+                artistAliases, transcribe,
+            ).also { answer.complete(it) }
+        } catch (error: Throwable) {
+            // Cancelled or failed: nothing to share, and a waiting device
+            // should look elsewhere rather than be told "no lyrics".
+            connectAnswers.remove(videoId, answer)
+            answer.cancel()
+            throw error
+        }
+    }
+
+    /**
+     * This track's automatic lookup, finished or still running, if one was
+     * made recently: what BitChord Connect hands a paired computer, so the
+     * same song is not looked up once per device. Null when nothing was
+     * asked; the deferred is cancelled if the lookup it stands for was.
+     */
+    fun recent(videoId: String): kotlinx.coroutines.Deferred<Result?>? = connectAnswers[videoId]
+
+    /**
+     * The last [SHARED] automatic lookups, by video id; see [recent].
+     * [KO] named apart from the fork's own `recent` answer memo below.
+     */
+    private const val SHARED = 30
+    private val connectAnswers: MutableMap<String, kotlinx.coroutines.CompletableDeferred<Result?>> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, kotlinx.coroutines.CompletableDeferred<Result?>>(SHARED, 0.75f, true) {
+                override fun removeEldestEntry(
+                    eldest: Map.Entry<String, kotlinx.coroutines.CompletableDeferred<Result?>>,
+                ) = size > SHARED
+            },
+        )
+
+    /** [KO] The fork's whole answer for [lyrics]: the search, then the transcription fallback. */
+    private suspend fun answerLyrics(
+        videoId: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        album: String?,
+        sources: Set<LyricsSource>,
+        order: List<LyricsSource>,
+        prioritizeSyllableSync: Boolean,
+        isrc: String?,
+        onSourceStarted: ((LyricsSource) -> Unit)?,
+        onSourceResult: ((LyricsSource, Result?, LyricsFailure?) -> Unit)?,
+        onSourceCancelled: ((LyricsSource) -> Unit)?,
+        isVideo: Boolean,
+        alternatives: List<Pair<String, String>>,
+        artistKnown: Boolean,
+        artistAliases: List<String>,
+        transcribe: Boolean,
+    ): Result? {
         // The title's own language, when it names a version ("Lethe (ENG
         // cover)"). Passed all the way down so every provider's sheet is
         // checked before it can be accepted.

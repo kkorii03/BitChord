@@ -39,9 +39,39 @@ import com.google.common.util.concurrent.ListenableFuture
 internal class StableSessionPlayer(
     initial: Player,
     looper: Looper = Looper.getMainLooper(),
+    /** What controllers are shown of each item's metadata; the delegate keeps its own. */
+    private val artwork: (MediaMetadata) -> MediaMetadata = { it },
+    /** What controllers are shown of the delegate's playback speed; see PlaybackService. */
+    private val shownParameters: (PlaybackParameters) -> PlaybackParameters = { it },
+    /**
+     * Whether the delegate's own same-item jumps are reported. Not in a car: a loop mix wraps
+     * every bar or two, each report is a fresh playback state, and Android Auto redraws its
+     * queue from the top on each one. The car's bar runs on through the loop instead.
+     * A Repeat One lap is always reported: it is one a song, and without it every bar runs on
+     * past the end.
+     */
+    private val reportOwnJumps: () -> Boolean = { true },
 ) : SimpleBasePlayer(looper) {
 
     @Volatile private var delegate: Player = initial
+
+    /**
+     * The player this facade currently forwards to (the active deck's session wrapper).
+     * [KO] up1101: the service's own calls into its SessionPlayer (shuffle, DAC volume,
+     * mix position, replay-from-history) used `mediaSession.player as? SessionPlayer`,
+     * which is this facade now and never cast; they reach the live one through this.
+     */
+    val current: Player get() = delegate
+
+    companion object {
+        /**
+         * The service's facade while it runs, for the phone's own UI in the same process. Its
+         * currentPosition is the delegate's, live; in a car controllers are shown a steadied one
+         * (no loop-mix wraps, the listener's own speed through a tempo ease), and the phone's
+         * scrubber and lyrics, which read the same session, drifted with it.
+         */
+        @Volatile var running: StableSessionPlayer? = null
+    }
     @Volatile private var released = false
 
     /**
@@ -75,6 +105,10 @@ internal class StableSessionPlayer(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // A jump within one item that the delegate made itself (a loop-mix wrap, a party
+            // catch-up, a receiver's seek). SimpleBasePlayer can't see those: both states read
+            // the same live position supplier. Item changes it infers on its own, and its own
+            // seeks (handleSeek) it already reports.
             if (inFacadeSeek) return
             // Another item: the period changes and SimpleBasePlayer sees it.
             if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex ||
@@ -85,6 +119,8 @@ internal class StableSessionPlayer(
             if (reason == Player.DISCONTINUITY_REASON_INTERNAL &&
                 newPosition.positionMs > oldPosition.positionMs
             ) return
+            // Upstream 1.11: in a car only a Repeat One lap is reported (see [reportOwnJumps]).
+            if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION && !reportOwnJumps()) return
             pendingJumpReason = reason
         }
 
@@ -96,14 +132,6 @@ internal class StableSessionPlayer(
     init {
         delegate.addListener(relay)
     }
-
-    /**
-     * [KO] up1101: the deck the facade forwards to right now. The service's
-     * own calls into its SessionPlayer (shuffle, DAC volume, mix position,
-     * replay-from-history) used `mediaSession.player as? SessionPlayer`, which
-     * is this facade now and never cast; they reach the live one through this.
-     */
-    val current: Player get() = delegate
 
     fun switchTo(next: Player) {
         if (released || next === delegate) return
@@ -141,7 +169,7 @@ internal class StableSessionPlayer(
             .setSeekBackIncrementMs(p.seekBackIncrement)
             .setSeekForwardIncrementMs(p.seekForwardIncrement)
             .setMaxSeekToPreviousPositionMs(p.maxSeekToPreviousPosition)
-            .setPlaybackParameters(p.playbackParameters)
+            .setPlaybackParameters(shownParameters(p.playbackParameters))
             .setTrackSelectionParameters(p.trackSelectionParameters)
             .setAudioAttributes(p.audioAttributes)
             .setAudioSessionId(p.audioSessionId)
@@ -150,9 +178,9 @@ internal class StableSessionPlayer(
             .setDeviceVolume(p.deviceVolume)
             .setIsDeviceMuted(p.isDeviceMuted)
             .setPlaylist(
-                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline),
+                if (timeline.isEmpty) timeline else QueueOrderTimeline(timeline, artwork, p.currentMediaItemIndex),
                 p.currentTracks,
-                p.mediaMetadata,
+                artwork(p.mediaMetadata),
             )
             .setPlaylistMetadata(p.playlistMetadata)
             .setCurrentMediaItemIndex(p.currentMediaItemIndex)
@@ -312,28 +340,32 @@ internal class StableSessionPlayer(
         val d = delegate
         inFacadeSeek = true
         try {
-            when (seekCommand) {
-                Player.COMMAND_SEEK_TO_NEXT -> d.seekToNext()
-                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> d.seekToNextMediaItem()
-                Player.COMMAND_SEEK_TO_PREVIOUS -> d.seekToPrevious()
-                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> d.seekToPreviousMediaItem()
-                Player.COMMAND_SEEK_BACK -> d.seekBack()
-                Player.COMMAND_SEEK_FORWARD -> d.seekForward()
-                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> d.seekTo(positionMs)
-                Player.COMMAND_SEEK_TO_DEFAULT_POSITION ->
-                    if (mediaItemIndex == C.INDEX_UNSET || mediaItemIndex == d.currentMediaItemIndex) {
-                        d.seekToDefaultPosition()
-                    } else {
-                        d.seekToDefaultPosition(mediaItemIndex)
-                    }
-                else ->
-                    if (mediaItemIndex == C.INDEX_UNSET) d.seekTo(positionMs)
-                    else d.seekTo(mediaItemIndex, positionMs)
-            }
+            seekOn(d, mediaItemIndex, positionMs, seekCommand)
         } finally {
             inFacadeSeek = false
         }
         return done()
+    }
+
+    private fun seekOn(d: Player, mediaItemIndex: Int, positionMs: Long, seekCommand: Int) {
+        when (seekCommand) {
+            Player.COMMAND_SEEK_TO_NEXT -> d.seekToNext()
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> d.seekToNextMediaItem()
+            Player.COMMAND_SEEK_TO_PREVIOUS -> d.seekToPrevious()
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> d.seekToPreviousMediaItem()
+            Player.COMMAND_SEEK_BACK -> d.seekBack()
+            Player.COMMAND_SEEK_FORWARD -> d.seekForward()
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> d.seekTo(positionMs)
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION ->
+                if (mediaItemIndex == C.INDEX_UNSET || mediaItemIndex == d.currentMediaItemIndex) {
+                    d.seekToDefaultPosition()
+                } else {
+                    d.seekToDefaultPosition(mediaItemIndex)
+                }
+            else ->
+                if (mediaItemIndex == C.INDEX_UNSET) d.seekTo(positionMs)
+                else d.seekTo(mediaItemIndex, positionMs)
+        }
     }
 }
 
@@ -348,7 +380,49 @@ internal class StableSessionPlayer(
  * wrong track.
  */
 @OptIn(UnstableApi::class)
-internal class QueueOrderTimeline(timeline: Timeline) : ForwardingTimeline(timeline) {
+internal class QueueOrderTimeline(
+    timeline: Timeline,
+    private val artwork: (MediaMetadata) -> MediaMetadata = { it },
+    /**
+     * The playing track. Every track after it, and any still loading, is shown as one
+     * fixed placeholder, whatever ExoPlayer has loaded of it. Loading a track changes its
+     * window in several steps (no longer dynamic, a new period id, then its duration), any
+     * change to the timeline makes Media3 resend the whole queue, and Android Auto redraws
+     * its queue list from the top on each resend: a driver who had scrolled it was thrown
+     * back up several times a song. Nothing reads an upcoming track's window; the seek bar
+     * reads the playing one's, so that is the one change left, once a track.
+     */
+    private val current: Int = C.INDEX_UNSET,
+) : ForwardingTimeline(timeline) {
+    private fun hidden(windowIndex: Int, placeholder: Boolean) =
+        current != C.INDEX_UNSET && (placeholder || windowIndex > current)
+
+    override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window {
+        timeline.getWindow(windowIndex, window, defaultPositionProjectionUs)
+        val shown = artwork(window.mediaItem.mediaMetadata)
+        if (shown !== window.mediaItem.mediaMetadata) window.mediaItem = window.mediaItem.buildUpon().setMediaMetadata(shown).build()
+        if (hidden(windowIndex, window.isPlaceholder)) {
+            window.durationUs = C.TIME_UNSET
+            window.defaultPositionUs = 0L
+            window.positionInFirstPeriodUs = 0L
+            window.isSeekable = false
+            window.isDynamic = true
+            window.isPlaceholder = true
+        }
+        return window
+    }
+
+    override fun getPeriod(periodIndex: Int, period: Period, setIds: Boolean): Period {
+        timeline.getPeriod(periodIndex, period, setIds)
+        if (hidden(period.windowIndex, period.isPlaceholder)) {
+            period.id = null
+            period.durationUs = C.TIME_UNSET
+            period.positionInWindowUs = 0L
+            period.isPlaceholder = true
+        }
+        return period
+    }
+
     override fun getNextWindowIndex(windowIndex: Int, repeatMode: Int, shuffleModeEnabled: Boolean): Int =
         timeline.getNextWindowIndex(windowIndex, repeatMode, false)
 

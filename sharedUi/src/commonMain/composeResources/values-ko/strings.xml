@@ -9,6 +9,8 @@
     <string name="automix_analysis_status">자동 믹스 · 현재 노래: %1$s · 다음 노래: %2$s</string>
     <string name="automix_not_supported_video">자동 믹스 · 비디오 노래 크로스페이드</string>
     <string name="automix_stopped_in_party">자동 믹스: 함께 듣기 중에는 중단됨</string>
+    <string name="automix_stopped_karaoke">자동 믹스: 노래방이 켜져 있는 동안 일시중지됨</string>
+    <string name="automix_waiting_cool">자동 믹스: 휴대전화가 식기를 기다리는 중</string>
     <string name="autoplay">자동 재생</string>
     <string name="autoplay_empty_description">추천 곡을 찾지 못했습니다</string>
     <string name="autoplay_disabled_description">자동 재생이 꺼져 있습니다</string>
@@ -131,6 +133,16 @@
     <string name="shuffle_on">셔플: 켬</string>
     <string name="stereo">스테레오</string>
     <string name="translate_lyrics">가사 번역</string>
+    <string name="karaoke_start">따라 부르기: 보컬 줄이기</string>
+    <string name="karaoke_stop">따라 부르기 중지</string>
+    <string name="karaoke_preparing">보컬 준비 중</string>
+    <string name="karaoke_not_on_output">이 출력에서는 노래방 기능이 오디오를 바꿀 수 없습니다</string>
+    <string name="karaoke_failed">노래방 기능이 이 곡을 읽지 못했습니다</string>
+    <string name="karaoke_stem_vocals">보컬</string>
+    <string name="karaoke_stem_drums">드럼</string>
+    <string name="karaoke_stem_bass">베이스</string>
+    <string name="karaoke_stem_other">악기</string>
+    <string name="karaoke_device_too_slow">노래방 기능은 고성능 휴대전화가 필요합니다. 이 기기는 원활하게 실행할 만큼 빠르지 않습니다.</string>
     <string name="translating_lyrics_to">%1$s 번역 중…</string>
     <string name="up_next">다음 항목</string>
     <string name="upgrading_quality">품질 업그레이드 중</string>
@@ -198,6 +210,7 @@
     <string name="shelf_from_your_library">보관함에서</string>
     <string name="shelf_hits_today">오늘의 히트곡</string>
     <string name="shelf_listen_again">다시 듣기</string>
+    <string name="speed_dial">스피드 다이얼</string>
     <string name="shelf_mixed_for_you">나를 위한 믹스</string>
     <string name="shelf_new_releases">최신 발매</string>
     <string name="shelf_quick_picks">빠른 선곡</string>
@@ -261,6 +274,7 @@
     <string name="private_listening_notice">시크릿 모드 · YouTube 기록에 남지 않습니다</string>
     <string name="private_listening_turn_off">끄기</string>
     <string name="automix_overview_unavailable">예정된 자동 믹스 전환이 없습니다</string>
+    <string name="home_chip_empty">지금은 표시할 항목이 없습니다.</string>
     <string name="previously_played">이전에 재생함</string>
     <string name="search_addons_empty">활성화된 모든 애드온을 한 번에 검색합니다. 노래는 애드온에서 바로 재생됩니다.</string>
     <string name="search_addons_hint">애드온 검색</string>
@@ -275,7 +289,7 @@
     <string name="top_pick_and_similar">%1$s &amp; 비슷한 아티스트</string>
     <string name="top_pick_named_station">%1$s 스테이션</string>
     <string name="top_pick_your_station">내 스테이션</string>
-    <string name="top_pick_discovery_station">새로운 발견 스테이션</string>
+    <string name="top_pick_discovery_station">새로운 음악 발견</string>
     <string name="top_pick_new_from">%1$s의 신곡</string>
     <string name="mood_energy">에너지</string>
     <string name="mood_energy_line">계속 움직이게 해 줄 강렬한 노래.</string>
@@ -296,7 +310,7 @@
     <string name="mood_after_hours_line">도시가 잠든 밤을 위한 그루브.</string>
     <string name="mood_alone_time">혼자만의 시간</string>
     <string name="mood_alone_time_line">나만의 시간을 위한 잔잔한 노래.</string>
-    <string name="mood_chill">칠</string>
+    <string name="mood_chill">여유로운</string>
     <string name="mood_chill_line">여유롭게 즐기는 느긋한 사운드.</string>
     <string name="mood_commuting">출퇴근</string>
     <string name="mood_commuting_line">길 위에 어울리는 사운드트랙.</string>
@@ -354,4 +368,19 @@
     <string name="queue_add_all_to_playlist">모두 플레이리스트에 추가</string>
     <string name="best_part">하이라이트</string>
     <string name="best_part_description">하이라이트로 이동</string>
+    <!-- [KO] up111: upstream 1.11 queue header and Connect output rows -->
+    <string name="connect_output_subtitle">데스크톱용 BitChord · 같은 네트워크</string>
+    <string name="connect_output_playing_there">그 기기에서 %1$s 재생 중</string>
+    <string name="queue_shuffle">셔플</string>
+    <string name="queue_repeat">반복</string>
+    <string name="queue_automix">자동 믹스</string>
+    <string name="queue_automix_on">자동 믹스 켬</string>
+    <string name="queue_automix_off">자동 믹스 끔</string>
+    <string name="queue_continue_playing">계속 재생</string>
+    <string name="queue_from_source">%1$s에서</string>
+    <string name="queue_from_queue">대기열에서</string>
+    <string name="queue_from_autoplay">자동 재생에서</string>
+    <string name="queue_from_autoplay_repeat_all">자동 재생에서 (대기열 반복 중, 자동 재생 일시 정지됨)</string>
+    <string name="queue_from_autoplay_repeat_one">자동 재생에서 (한 곡 반복 중, 건너뛰면 비슷한 음악 재생)</string>
+    <string name="queue_is_empty">대기열 비어 있음</string>
 </resources>

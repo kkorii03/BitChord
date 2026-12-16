@@ -81,6 +81,7 @@ internal fun koScreenLabel(
     route == AppRoute.Sources -> "Settings/sources"
     route == AppRoute.ListenTogether -> "Settings/listen_together"
     route == AppRoute.WearOs -> "Settings/wear_os"
+    route == AppRoute.Connect -> "Settings/connect" // [KO] up111: upstream's BitChord Connect page
     route == AppRoute.Equalizer -> "Settings/equalizer"
     route == AppRoute.History -> "History"
     route is AppRoute.LibraryShowAll -> "Library/show_all"

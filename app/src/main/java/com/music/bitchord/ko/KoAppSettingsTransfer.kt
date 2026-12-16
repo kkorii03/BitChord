@@ -324,6 +324,19 @@ internal object KoAppSettingsTransfer {
             "lyrics_card_logo",
             "disable_spotify_canvas",
             "show_total_duration",
+            // [KO] up111: upstream 1.11 switches, also private in AppSettings.
+            "haptic_feedback_enabled",
+            "keep_screen_on",
+            "hide_player_handle",
+            "home_speed_dial",
+            "hide_home_chips",
+            "disable_artist_video",
+            "portrait_cover_art",
+            "karaoke_feature",
+            "auto_play_on_bluetooth_connection",
+            "resonance_enabled",
+            "resonance_primary_artist_only",
+            "app_proxy_enabled",
         )
         ints(
             KEY_UPGRADE_LENGTH_SLACK_SECONDS,
@@ -451,6 +464,14 @@ internal object KoAppSettingsTransfer {
         )
         this[KEY_PROXY_PORT] = KnownPref(PrefCarrier.INT, intRange = 0..65535)
         this[KEY_PROXY_BACKUP_PORT] = KnownPref(PrefCarrier.INT, intRange = 0..65535)
+        // [KO] up111: AppSettings reads these with getInt/getFloat, which throw on a wrong type.
+        this["app_proxy_port"] = KnownPref(PrefCarrier.INT, intRange = 0..65535)
+        this["resonance_threshold_percent"] = KnownPref(
+            PrefCarrier.INT,
+            intRange = AppSettings.MIN_RESONANCE_THRESHOLD_PERCENT..AppSettings.MAX_RESONANCE_THRESHOLD_PERCENT,
+        )
+        listOf("karaoke_vocal_level", "karaoke_drums_level", "karaoke_bass_level", "karaoke_other_level")
+            .forEach { this[it] = KnownPref(PrefCarrier.FLOAT, floatRange = 0f..1f) }
         this[KEY_EQ_BALANCE] = KnownPref(PrefCarrier.FLOAT, floatRange = -1f..1f)
         this[KEY_SPEED] = KnownPref(
             PrefCarrier.FLOAT,
@@ -678,6 +699,18 @@ internal object KoAppSettingsTransfer {
         put(KEY_HIDE_SONG_STATUS, TransferCategory.DISPLAY, TransferType.BOOLEAN)
         put(KEY_NERD_STATS, TransferCategory.DISPLAY, TransferType.BOOLEAN)
         put(KEY_WIDGET_OPENS_PLAYER, TransferCategory.DISPLAY, TransferType.BOOLEAN)
+        // [KO] up111: upstream 1.11 look-and-feel switches. Bluetooth auto-play,
+        // karaoke, Resonance and the app-wide proxy stay behind (device, beta,
+        // account and network settings).
+        listOf(
+            "haptic_feedback_enabled",
+            "keep_screen_on",
+            "hide_player_handle",
+            "home_speed_dial",
+            "hide_home_chips",
+            "disable_artist_video",
+            "portrait_cover_art",
+        ).forEach { put(it, TransferCategory.DISPLAY, TransferType.BOOLEAN) }
     }
 
     /**
@@ -788,6 +821,13 @@ internal object KoAppSettingsTransfer {
         KEY_HIDE_SONG_STATUS -> AppSettings.hideSongStatus.value
         KEY_NERD_STATS -> AppSettings.showNerdStats.value
         KEY_WIDGET_OPENS_PLAYER -> AppSettings.widgetOpensPlayer.value
+        "haptic_feedback_enabled" -> AppSettings.hapticFeedbackEnabled.value
+        "keep_screen_on" -> AppSettings.keepScreenOn.value
+        "hide_player_handle" -> AppSettings.hidePlayerHandle.value
+        "home_speed_dial" -> AppSettings.homeSpeedDial.value
+        "hide_home_chips" -> AppSettings.hideHomeChips.value
+        "disable_artist_video" -> AppSettings.disableArtistVideo.value
+        "portrait_cover_art" -> AppSettings.portraitCoverArt.value
 
         else -> prefs.all[key]
     }

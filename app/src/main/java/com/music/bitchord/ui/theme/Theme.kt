@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
@@ -141,6 +142,30 @@ private fun Typography.withPhraseLineBreak() = Typography(
     labelSmall = labelSmall.copy(lineBreak = PhraseLineBreak),
 )
 
+/**
+ * Vazirmatn for Persian UI, where SF Pro Display lacks Arabic-script glyphs.
+ * Letter spacing stays at 0 so cursive Persian letters stay joined cleanly.
+ */
+val Vazirmatn = FontFamily(
+    Font(R.font.vazirmatn_regular, FontWeight.W400),
+    Font(R.font.vazirmatn_medium, FontWeight.W500),
+    Font(R.font.vazirmatn_semibold, FontWeight.W600),
+    Font(R.font.vazirmatn_bold, FontWeight.W700),
+    Font(R.font.vazirmatn_extrabold, FontWeight.W800),
+)
+
+private val VazirmatnTypography = Typography(
+    displayLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 34.sp),
+    headlineLarge = TextStyle(fontWeight = FontWeight.W800, fontSize = 30.sp),
+    headlineMedium = TextStyle(fontWeight = FontWeight.W700, fontSize = 22.sp),
+    titleLarge = TextStyle(fontWeight = FontWeight.W700, fontSize = 20.sp),
+    titleMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 16.sp),
+    bodyLarge = TextStyle(fontWeight = FontWeight.W400, fontSize = 16.sp),
+    bodyMedium = TextStyle(fontWeight = FontWeight.W400, fontSize = 14.sp),
+    labelMedium = TextStyle(fontWeight = FontWeight.W600, fontSize = 12.sp),
+    labelSmall = TextStyle(fontWeight = FontWeight.W600, fontSize = 11.sp),
+).withFamily(Vazirmatn)
+
 /** Applies [family] to every style in the scale, so nothing is left on Roboto. */
 private fun Typography.withFamily(family: FontFamily) = Typography(
     displayLarge = displayLarge.copy(fontFamily = family),
@@ -166,11 +191,13 @@ fun BitChordTheme(
     font: AppFont = AppFont.DEFAULT,
     content: @Composable () -> Unit,
 ) {
+    val isPersian = LocalConfiguration.current.locales.get(0)?.language == "fa"
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = when (font) {
-            AppFont.DEFAULT -> BitChordTypography
-            AppFont.LEGACY -> LegacyTypography
+        typography = when {
+            isPersian -> VazirmatnTypography
+            font == AppFont.LEGACY -> LegacyTypography
+            else -> BitChordTypography
         },
         content = content,
     )

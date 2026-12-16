@@ -516,9 +516,14 @@ class PrecisionAudioSink(
             // zeroes. Sampled rather than every sample: this only needs to know
             // "audible or not".
             val health = isAudible() && audioBlock.frameCount > 0
-            val decodedPeak = if (health) healthPeak(audioBlock) else 0f
+            // [KO] Karaoke with every slider at 0 cuts the song to nothing on purpose:
+            // counted as the file's own quiet, or the meter would rebuild the AudioTrack.
+            val karaokeMutesAll = dspChain.karaoke.enabled && dspChain.karaoke.levels.all { it <= 0.01f }
+            val decodedPeak = if (health && !karaokeMutesAll) healthPeak(audioBlock) else 0f
 
             // Process normalized Float32 samples through custom DSP chain
+            dspChain.karaoke.blockTrackUs =
+                if (loopBlockUs == C.TIME_UNSET) C.TIME_UNSET else loopBlockUs - loop.streamOffsetUs
             dspChain.process(audioBlock)
 
             if (health) {
@@ -689,7 +694,10 @@ class PrecisionAudioSink(
             com.music.bitchord.ko.playback.KoResumeCeiling.KICK_PAUSE -> super.pause()
             com.music.bitchord.ko.playback.KoResumeCeiling.KICK_PLAY -> super.play()
         }
-        return reported
+        // Karaoke holds the audio back a fixed amount; the player is told what is heard.
+        // [KO] Taken off after the resume ceiling (which works on the delegate's own clock);
+        // 0 whenever karaoke is off, so the lyric clock is unchanged then.
+        return reported - dspChain.karaoke.latencyUs
     }
 
     override fun play() {
