@@ -98,6 +98,10 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
     @Volatile
     private var manifestMissingUntilMs = 0L
 
+    /** [KO] OPT1226: a refused manifest, answered again without a request until it lapses. */
+    @Volatile
+    private var manifestRefusal: KoManifestRefusal? = null
+
     /**
      * Whether this addon only answers the genuine app, so every request has to
      * carry [AddonAuth]'s token and proof.
@@ -126,6 +130,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         if (System.currentTimeMillis() < manifestMissingUntilMs) {
             return Result.failure(AddonException(NO_MANIFEST))
         }
+        manifestRefusal?.takeIf { System.currentTimeMillis() < it.untilMs }?.let { return Result.failure(it.failure) }
         return manifests.get(
             key = baseUrl,
             describe = { "▶ addon manifest(${redact(baseUrl)})" },
@@ -146,6 +151,9 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
                 if (failure is AddonNotFound) {
                     manifestMissingUntilMs = System.currentTimeMillis() + MANIFEST_TTL_MS
                     throw AddonException(NO_MANIFEST)
+                }
+                if (KoManifestRefusal.holds(failure)) {
+                    manifestRefusal = KoManifestRefusal(failure, System.currentTimeMillis() + KoManifestRefusal.HOLD_MS)
                 }
                 throw failure
             }
@@ -748,6 +756,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         streams.clear()
         quietUntilMs = 0L
         manifestMissingUntilMs = 0L
+        manifestRefusal = null
         authRequired = false
     }
 
@@ -761,6 +770,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * was unavailable or handed out a URL that did not work.
      */
     fun clearCompletedTrackCalls() {
+        manifestRefusal = null
         searches.clearCompleted()
         streams.clearCompleted()
     }
@@ -1002,3 +1012,22 @@ class AddonUnavailable(
 
 /** The addon answered, and does not have what was asked for. A miss, not a fault. */
 class AddonNotFound : Exception("이 애드온에 없음")
+
+/**
+ * [KO] OPT1226: phone 12-15..17, four addons refused every request (Laucs 402,
+ * Lossless Bridge 403, one 410, one 401) and each search sent three: the
+ * manifest for [AddonSource]'s policy check, the manifest again for the
+ * search's settings, then the search. A refused manifest is now answered from
+ * here for [HOLD_MS], so the settings read sends nothing. The search itself is
+ * still sent every time (the source rest rule decides when), so a refusal is
+ * never kept as a miss and a fixed credential is seen on the next search.
+ */
+internal class KoManifestRefusal(val failure: Throwable, val untilMs: Long) {
+    companion object {
+        const val HOLD_MS = 60_000L
+
+        /** A refused credential (401/402/403) or a gone address (410): the same answer a minute later. */
+        fun holds(failure: Throwable): Boolean =
+            failure is AddonAuthException || (failure is AddonException && failure.message == "HTTP 410")
+    }
+}

@@ -61,12 +61,24 @@ object LyricsOverrideFile {
     fun <T> choose(override: T?, file: T?, online: T?): T? = override ?: file ?: online
 
     fun read(file: File, videoId: String): Stored? = synchronized(lock) {
-        val entry = readFile(file).songs[videoId] ?: return@synchronized null
+        // [KO] OPT1226: a file past [MAX_CACHED_BYTES] is not held decoded, so
+        // its song ids and the last few answers are kept for the same stat.
+        val stat = statOf(file)
+        bigIndex?.takeIf { stat != null && it.stat == stat }?.let { index ->
+            if (videoId !in index.ids) return@synchronized null
+            if (index.answers.containsKey(videoId)) return@synchronized index.answers[videoId]
+        }
+        val stored = readFile(file).songs[videoId]?.let(::storedOf)
+        bigIndex?.takeIf { stat != null && it.stat == stat }?.answers?.put(videoId, stored)
+        stored
+    }
+
+    private fun storedOf(entry: Entry): Stored? {
         val lines = entry.lines.map { it.toLine() }
             .takeIf { parsed -> parsed.any { it.text.isNotBlank() } }
-            ?: return@synchronized null
+            ?: return null
         val source = entry.source?.let(LyricsSource::fromSaved)
-        Stored(lines, source, entry.savedAt, Kind.of(entry.kind))
+        return Stored(lines, source, entry.savedAt, Kind.of(entry.kind))
     }
 
     fun write(
@@ -96,7 +108,7 @@ object LyricsOverrideFile {
                 temporary.delete()
             }
             true
-        }.getOrDefault(false).also { decoded = null }
+        }.getOrDefault(false).also { forget() }
     }
 
     fun remove(file: File, videoId: String, kind: Kind? = null): Boolean = synchronized(lock) {
@@ -116,7 +128,7 @@ object LyricsOverrideFile {
                 temporary.delete()
             }
             true
-        }.getOrDefault(false).also { decoded = null }
+        }.getOrDefault(false).also { forget() }
     }
 
     /** Whether [text] is a readable override file, without touching any file. */
@@ -149,7 +161,7 @@ object LyricsOverrideFile {
                 }
             }
             true
-        }.getOrDefault(false).also { decoded = null }
+        }.getOrDefault(false).also { forget() }
     }
 
     private fun readFile(file: File): Data = readable(file) ?: Data()
@@ -183,9 +195,44 @@ object LyricsOverrideFile {
         if (data.version != VERSION) {
             null
         } else {
-            data.also { if (length <= MAX_CACHED_BYTES) decoded = Decoded(path, modified, length, it) }
+            data.also {
+                if (length <= MAX_CACHED_BYTES) {
+                    decoded = Decoded(path, modified, length, it)
+                } else {
+                    bigIndex = BigIndex(Stat(path, modified, length), it.songs.keys.toHashSet())
+                }
+            }
         }
     }.getOrNull()
+
+    /**
+     * [KO] OPT1226: phone 12-15..17, the file had grown to 3.2MB, past
+     * [MAX_CACHED_BYTES], and was decoded 749 times (737 of them the same
+     * unchanged file, ~130ms and several MB of garbage each). Holding the
+     * decode itself is what the cap refuses, so only the song ids and the last
+     * [ANSWERS] answers are kept, for this one stat. A song with no override
+     * costs nothing; a song that has one is decoded once until the file changes.
+     */
+    private data class Stat(val path: String, val modified: Long, val length: Long)
+
+    private class BigIndex(val stat: Stat, val ids: Set<String>) {
+        val answers = object : LinkedHashMap<String, Stored?>(ANSWERS, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Stored?>?) = size > ANSWERS
+        }
+    }
+
+    private var bigIndex: BigIndex? = null
+
+    private fun statOf(file: File): Stat? =
+        if (file.isFile) Stat(file.absolutePath, file.lastModified(), file.length()) else null
+
+    /** Every writer calls this inside [lock]. */
+    private fun forget() {
+        decoded = null
+        bigIndex = null
+    }
+
+    private const val ANSWERS = 8
 
     /**
      * L9: what a write starts from. An unreadable file used to read as empty and
