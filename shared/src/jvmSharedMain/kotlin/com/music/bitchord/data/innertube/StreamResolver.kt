@@ -1679,10 +1679,7 @@ object StreamResolver {
                     }
                     val reason = permanentReason(proxyFailure)
                         ?: "이 국가에서는 이용할 수 없는 노래입니다"
-                    if (KoStalePoSession.verdictHeld(videoId)) { // [KO] vis1217
-                        TrackLog.w(TAG, "$videoId is not playable now: $reason; its stale PO session was not refreshed, not remembered")
-                        throw PermanentlyUnplayableException(reason, verdictFinal = false)
-                    }
+                    throwIfStaleHeld(videoId, reason) // [KO] vis1217
                     rememberUnplayable(videoId, reason)
                     TrackLog.w(TAG, "$videoId is not playable: $reason; not asking again for 10 minutes")
                     throw PermanentlyUnplayableException(reason)
@@ -1715,10 +1712,7 @@ object StreamResolver {
                     TrackLog.w(TAG, "$videoId is not playable now: $reason; the proxy did not answer, not remembered")
                     throw PermanentlyUnplayableException(reason, verdictFinal = false)
                 }
-                if (KoStalePoSession.verdictHeld(videoId)) { // [KO] vis1217
-                    TrackLog.w(TAG, "$videoId is not playable now: $reason; its stale PO session was not refreshed, not remembered")
-                    throw PermanentlyUnplayableException(reason, verdictFinal = false)
-                }
+                throwIfStaleHeld(videoId, reason) // [KO] vis1217
                 rememberUnplayable(videoId, reason)
                 TrackLog.w(TAG, "$videoId is not playable: $reason; not asking again for 10 minutes")
                 throw PermanentlyUnplayableException(reason)
@@ -3044,6 +3038,13 @@ object StreamResolver {
         }
         if (verdict == Probe.REFUSED && KoStalePoSession.isTokenRefusal(response.code, range, url)) markTokenRefused(url) // [KO] vis1217
         verdict
+    }
+
+    /** [KO] vis1217: a refusal whose stale PO session could not be refreshed is not judged for 10 minutes. */
+    private fun throwIfStaleHeld(videoId: String, reason: String) {
+        if (!KoStalePoSession.verdictHeld(videoId)) return
+        TrackLog.w(TAG, "$videoId is not playable now: $reason; its stale PO session was not refreshed, not remembered")
+        throw PermanentlyUnplayableException(reason, verdictFinal = false)
     }
 
     /** [KO] vis1217: URLs whose `pot=` token was refused past the first MiB; read once by [freshSessionRetry]. */
