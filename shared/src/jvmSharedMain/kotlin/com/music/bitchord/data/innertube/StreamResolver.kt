@@ -22,6 +22,7 @@ import com.music.bitchord.data.net.raceLateLeg
 import com.music.bitchord.data.net.startProxyLeg as launchProxyLeg
 import com.music.bitchord.ko.KoDirectBench
 import com.music.bitchord.ko.KoMediaProbe // [KO] review T1-A
+import com.music.bitchord.ko.KoStalePoSession // [KO] vis1217
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -1678,6 +1679,10 @@ object StreamResolver {
                     }
                     val reason = permanentReason(proxyFailure)
                         ?: "이 국가에서는 이용할 수 없는 노래입니다"
+                    if (KoStalePoSession.verdictHeld(videoId)) { // [KO] vis1217
+                        TrackLog.w(TAG, "$videoId is not playable now: $reason; its stale PO session was not refreshed, not remembered")
+                        throw PermanentlyUnplayableException(reason, verdictFinal = false)
+                    }
                     rememberUnplayable(videoId, reason)
                     TrackLog.w(TAG, "$videoId is not playable: $reason; not asking again for 10 minutes")
                     throw PermanentlyUnplayableException(reason)
@@ -1708,6 +1713,10 @@ object StreamResolver {
                     )
                 ) {
                     TrackLog.w(TAG, "$videoId is not playable now: $reason; the proxy did not answer, not remembered")
+                    throw PermanentlyUnplayableException(reason, verdictFinal = false)
+                }
+                if (KoStalePoSession.verdictHeld(videoId)) { // [KO] vis1217
+                    TrackLog.w(TAG, "$videoId is not playable now: $reason; its stale PO session was not refreshed, not remembered")
                     throw PermanentlyUnplayableException(reason, verdictFinal = false)
                 }
                 rememberUnplayable(videoId, reason)
@@ -1935,6 +1944,7 @@ object StreamResolver {
         onProbe: (Probe) -> Unit = {}, // [KO] review T1: each probe verdict, for the proxy walk
     ): Stream? {
         val skip = mutableSetOf<String>()
+        var staleRetried = false // [KO] vis1217: one fresh-session re-ask per walk
         // In a gated region WEB_REMIX is the identity that answers UNPLAYABLE
         // for every track. InnerTubeX already walks its own catalog, but
         // excluding the profile by name when it is known saves the dead ask.
@@ -1967,6 +1977,8 @@ object StreamResolver {
                     onServed(ResolutionOrder.itx(creator), "InnerTubeX ${found.profileId}")
                     return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
                 }
+                // [KO] vis1217: the asks below then mint with the fresh visitor.
+                if (verdict == Probe.REFUSED && freshSessionRetry(videoId, found, staleRetried)) staleRetried = true
             }
         }
         // Ask the remembered winner on its own first — see [ResolutionOrder].
@@ -2015,17 +2027,24 @@ object StreamResolver {
                     onServed(ResolutionOrder.itx(preferredManifest), "InnerTubeX ${found.profileId}")
                     return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
                 }
+                // [KO] vis1217: a stale PO session re-asks (the walk below) instead of aborting or skipping the client.
+                var again = false
                 if (verdict == Probe.REFUSED) {
                     onBlocked()
-                    if (abortAfterFirstRefusal) {
+                    again = freshSessionRetry(videoId, found, staleRetried)
+                    if (again) staleRetried = true
+                    if (abortAfterFirstRefusal && !again) {
                         TrackLog.w(TAG, "InnerTubeX ${found.profileId} refused $videoId; not repeating the client")
                         return null
                     }
                 }
-                skip += found.profileId
+                if (!again) skip += found.profileId
             }
         }
-        repeat(INNERTUBEX_ATTEMPTS) { attempt ->
+        var bonus = false // [KO] vis1217: one extra attempt after a fresh-session re-ask in this loop
+        repeat(INNERTUBEX_ATTEMPTS + 1) { attempt ->
+            if (attempt == INNERTUBEX_ATTEMPTS && !bonus) return null // [KO] vis1217
+            val step = if (bonus) attempt - 1 else attempt // [KO] vis1217: the ask the re-ask stands in for
             val found = try {
                 InnerTubeXResolver.extract(
                     videoId,
@@ -2087,6 +2106,12 @@ object StreamResolver {
             }
             if (verdict == Probe.REFUSED) {
                 onBlocked()
+                // [KO] vis1217: a stale PO session asks the same client once more with the fresh visitor.
+                if (freshSessionRetry(videoId, found, staleRetried)) {
+                    staleRetried = true
+                    bonus = true
+                    return@repeat
+                }
                 if (abortAfterFirstRefusal) {
                     TrackLog.w(TAG, "InnerTubeX ${found.profileId} refused $videoId; not repeating the client")
                     return null
@@ -2094,7 +2119,7 @@ object StreamResolver {
             }
             skip += found.profileId
 
-            if (escalateToUpload && attempt == 0 && !uploaded &&
+            if (escalateToUpload && step == 0 && !uploaded && // [KO] vis1217: was attempt == 0
                 verdict == Probe.REFUSED && !Innertube.cookie.isNullOrBlank()
             ) {
                 askAsUpload(videoId, maxKbps, requireM4a, viaProxy, onServed)?.let { return it }
@@ -3017,7 +3042,35 @@ object StreamResolver {
                     "sent=${sentHeaders.keys.sorted()}",
             )
         }
+        if (verdict == Probe.REFUSED && KoStalePoSession.isTokenRefusal(response.code, range, url)) markTokenRefused(url) // [KO] vis1217
         verdict
+    }
+
+    /** [KO] vis1217: URLs whose `pot=` token was refused past the first MiB; read once by [freshSessionRetry]. */
+    private val tokenRefused: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun markTokenRefused(url: String) {
+        if (tokenRefused.size >= 64) tokenRefused.clear()
+        tokenRefused += url
+    }
+
+    /**
+     * [KO] vis1217: true when [found]'s refusal was a stale PO session and the
+     * visitor id is now a different one, so the walk should ask once more.
+     * [retried] is the walk's own once-only flag.
+     */
+    private suspend fun freshSessionRetry(videoId: String, found: InnerTubeXResolver.Extracted, retried: Boolean): Boolean {
+        if (!tokenRefused.remove(found.url)) return false
+        if (retried) {
+            TrackLog.w(TAG, "potoken: $videoId refused at 1MiB again after its re-ask; not asking a third time", about = videoId)
+            return false
+        }
+        return KoStalePoSession.recover(
+            videoId,
+            found.visitorData,
+            current = { Innertube.visitorData },
+            refresh = { Innertube.ensureVisitorData(refresh = true) },
+        )
     }
 
     /** [probe] for tests: the verdict's name for [url], asked directly. */

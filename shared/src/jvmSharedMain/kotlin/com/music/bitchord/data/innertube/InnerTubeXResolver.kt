@@ -60,6 +60,8 @@ object InnerTubeXResolver {
         /** InnerTubeX's catalog id for the exact client variant; what exclusions key on. */
         val profileId: String,
         val headers: Map<String, String>,
+        /** [KO] vis1217: the visitor id the token was minted for; see KoStalePoSession. */
+        val visitorData: String? = null,
     )
 
     /**
@@ -341,7 +343,8 @@ object InnerTubeXResolver {
         }
         itx.cookie = Innertube.cookie
         if (creatorFirst && !itx.hasSapCookieAuth()) return null
-        itx.visitorData = Innertube.ensureVisitorData()
+        val visitor = Innertube.ensureVisitorData() // [KO] vis1217: kept on the result
+        itx.visitorData = visitor
         itx.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         // [KO] UPG-speed 1: a catalog walk first leaves out the clients that never
         // answered on this route (KoDeadClients), and walks again with them when
@@ -391,6 +394,7 @@ object InnerTubeXResolver {
             clientName = stream.clientName,
             profileId = stream.profileId,
             headers = stream.headers,
+            visitorData = visitor, // [KO] vis1217
         )
         if (minted.size >= MAX_REMEMBERED) minted.clear()
         minted[extracted.url] = extracted
