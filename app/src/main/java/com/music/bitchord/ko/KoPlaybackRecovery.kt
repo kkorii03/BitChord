@@ -305,7 +305,9 @@ internal fun PlaybackService.koTryAutoplayRefillBeforeStopping(exoPlayer: ExoPla
  * @param allowAlternateRecording false for a mid-song failure. Another
  *   upload is a different recording, and swapping it in under a listener
  *   who is already hearing the first one is the change this path must not
- *   make; for that failure the next queue item is the replacement.
+ *   make. [KO] midsong-hq: the same recording from a high-quality source
+ *   may still take over at the current position; without one, the next
+ *   queue item is the replacement.
  */
 internal fun PlaybackService.koSwitchToAlternateOrSkip(
     mediaId: String,
@@ -489,14 +491,19 @@ internal fun PlaybackService.koSwitchToAlternateOrSkip(
                         // YouTube's own stream is the one this network
                         // refused, so waiting for it again only repeats the
                         // refusal. This is the one live-path search allowed
-                        // before the first note, and only for a row that
-                        // has not made one — a mid-song rescue still may
-                        // not become another recording. `hq-verify` still
+                        // on a failure; it must find the same recording
+                        // (see midsong-hq below). `hq-verify` still
                         // runs afterwards, while the listener hears it, and
                         // can refuse the copy under the existing rules.
+                        // [KO] midsong-hq (12-17 log, idvFw4wr1S8 cut at 116 s):
+                        // the catalogue copy is held to the same recording
+                        // (strictOriginal, then hq-verify), so a row that was
+                        // already audible may resume on it at its position
+                        // instead of being skipped. Another upload stays
+                        // start-only (the ALTERNATE step above).
                         if (BlockedStartPolicy.shouldSearchHighQuality(
                                 alternateFound = alternate != null,
-                                allowAlternateRecording = allowAlternateRecording,
+                                allowAlternateRecording = true,
                                 networkFault = networkFault,
                                 definitelyGone = UnplayableReason.isDefinitelyGone(reason),
                             )
@@ -521,7 +528,17 @@ internal fun PlaybackService.koSwitchToAlternateOrSkip(
                                     // the listener hears this copy or the
                                     // next row rather than a search that
                                     // outlives the budget.
-                                    rescue.runStep(BlockedStartStep.HIGH_QUALITY) { budgetMs ->
+                                    // [KO] late-hq: YouTube spent the shared budget; the rung keeps a floor of its own.
+                                    val hqRescue = if (rescue.timeoutFor(BlockedStartStep.HIGH_QUALITY) > 0L) {
+                                        rescue
+                                    } else {
+                                        BlockedStartRescue(
+                                            startedAtMs = SystemClock.elapsedRealtime(),
+                                            nowMs = { SystemClock.elapsedRealtime() },
+                                            totalBudgetMs = BlockedStartPolicy.highQualityWindowMs(0L),
+                                        )
+                                    }
+                                    hqRescue.runStep(BlockedStartStep.HIGH_QUALITY) { budgetMs ->
                                         SourceResolver.blockedStartStream(target, budgetMs)
                                     }
                                 }
@@ -556,6 +573,8 @@ internal fun PlaybackService.koSwitchToAlternateOrSkip(
                     val currentUri = currentItem.localConfiguration?.uri
                     if (target != null && currentUri != null) {
                         val wasPlaying = live.playWhenReady
+                        // [KO] midsong-hq: a row already heard resumes where it stopped.
+                        val resumeAtMs = if (allowAlternateRecording) 0L else live.currentPosition.coerceAtLeast(0L)
                         QualityUpgrade.force(mediaId, highQuality)
                         StreamChoice.remember(mediaId, highQuality, substituted = true)
                         blockedStartCandidates[mediaId] =
@@ -572,12 +591,16 @@ internal fun PlaybackService.koSwitchToAlternateOrSkip(
                                 .setMimeType(null)
                                 .build(),
                         )
-                        live.seekTo(live.currentMediaItemIndex, 0L)
+                        live.seekTo(live.currentMediaItemIndex, resumeAtMs)
                         if (wasPlaying) live.play()
                         live.prepare()
                         TrackLog.w(
                             "BitChord",
-                            "unplayable: $mediaId $reason -> high-quality start",
+                            if (resumeAtMs > 0L) {
+                                "unplayable: $mediaId $reason -> high-quality resume at ${resumeAtMs}ms"
+                            } else {
+                                "unplayable: $mediaId $reason -> high-quality start"
+                            },
                             about = mediaId,
                         )
                         return@withContext

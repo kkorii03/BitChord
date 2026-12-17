@@ -62,6 +62,20 @@ object BlockedStartPolicy {
     const val HIGH_QUALITY_TIMEOUT_MS = 4_000L
 
     /**
+     * [KO] late-hq (12-17 log, 하루하루 c84VnpGFbrw): a slow proxy leg is not a
+     * verdict, so the resolver walked twice (6.7 s + 4.8 s) and the nine
+     * seconds were gone before the catalogue rung ran: `high_quality
+     * result=none`, skip, and the second tap played from JioSaavn in 1.4 s.
+     * When YouTube has used up the budget, the high-quality rung still gets
+     * this window of its own before the row is skipped.
+     */
+    const val HIGH_QUALITY_LATE_FLOOR_MS = 2_500L
+
+    /** The window the high-quality rung runs in: its own share, or the late floor when none is left. */
+    fun highQualityWindowMs(sharedTimeoutMs: Long): Long =
+        if (sharedTimeoutMs > 0L) sharedTimeoutMs else HIGH_QUALITY_LATE_FLOOR_MS
+
+    /**
      * The steps worth attempting, in the order they are attempted.
      *
      * Walked with [nextStep] rather than written out by hand: the order is the
