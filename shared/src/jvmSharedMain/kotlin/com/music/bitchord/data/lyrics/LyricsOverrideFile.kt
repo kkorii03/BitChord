@@ -199,7 +199,9 @@ object LyricsOverrideFile {
                 if (length <= MAX_CACHED_BYTES) {
                     decoded = Decoded(path, modified, length, it)
                 } else {
-                    bigIndex = BigIndex(Stat(path, modified, length), it.songs.keys.toHashSet())
+                    // Another song's decode of the same file keeps the answers already held.
+                    val stat = Stat(path, modified, length)
+                    if (bigIndex?.stat != stat) bigIndex = BigIndex(stat, it.songs.keys.toHashSet())
                 }
             }
         }
