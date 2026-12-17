@@ -601,6 +601,7 @@ internal object KoTrackMatcher {
         val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
             (albumMarks intersect wanted.versions)
         if (wanted.versions != effectiveVersions) return false
+        if (liveReleaseOnlyOnCandidate(candidate, target, wanted)) return false // [KO] live-album
         // The same artist, established by a name that matches exactly or by the
         // channel/release identity behind it. A merely non-comparable credit is
         // not enough here: this is a replacement, not a search result.
@@ -681,8 +682,35 @@ internal object KoTrackMatcher {
         val albumMarks = albumVersionMarkers(candidate.albumName)
         val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
             (albumMarks intersect wanted.versions)
-        return wanted.versions == effectiveVersions
+        return wanted.versions == effectiveVersions &&
+            !liveReleaseOnlyOnCandidate(candidate, target, wanted) // [KO] live-album
     }
+
+    /**
+     * [KO] live-album (12-17 log, 하루하루 c84VnpGFbrw): a row whose own title
+     * is plain but whose release is a concert recording ("2014 YG FAMILY
+     * CONCERT IN SEOUL LIVE", "2009 BigBang 콘서트 라이브 앨범") is the stage
+     * take, not the record. The title parser only reads bracketed or trailing
+     * takes, so the album name never marked it and a YouTube-blocked start
+     * played the concert. Refused unless the song itself is the live take
+     * (its title marks one, or its own release is a live album).
+     */
+    internal fun liveReleaseOnlyOnCandidate(candidate: Song, target: Target, wanted: TitleParts): Boolean =
+        isLiveRelease(candidate.albumName) &&
+            wanted.versions.none { it in LIVE_RELEASE_WORDS || it in LIVE_RELEASE_SCRIPTS } &&
+            !isLiveRelease(target.album)
+
+    /** Whether an album name declares a live/concert recording. */
+    internal fun isLiveRelease(album: String?): Boolean {
+        if (album.isNullOrBlank()) return false
+        val text = album.lowercase()
+        if (LIVE_RELEASE_SCRIPTS.any { it in text }) return true
+        return text.split(LIVE_RELEASE_SPLIT).any { it in LIVE_RELEASE_WORDS }
+    }
+
+    private val LIVE_RELEASE_WORDS = setOf("live", "concert", "unplugged")
+    private val LIVE_RELEASE_SCRIPTS = setOf("콘서트", "라이브", "ライブ", "コンサート", "演唱会", "现场")
+    private val LIVE_RELEASE_SPLIT = Regex("[^\\p{L}\\p{N}]+")
 
     /** The runtime window for [isArtistUnverifiedOriginal]: [GENERIC_CREDIT_DRIFT_SEC] for a label credit. */
     private fun artistUnverifiedWindow(target: Target, candidate: Song, maxDriftSec: Int): Int =
@@ -775,6 +803,7 @@ internal object KoTrackMatcher {
         val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
             (albumMarks intersect wanted.versions)
         if (wanted.versions != effectiveVersions) return false
+        if (liveReleaseOnlyOnCandidate(candidate, target, wanted)) return false // [KO] live-album
         val wantedSec = target.durationSec ?: return false
         val gotSec = secondsOf(candidate.durationText) ?: return false
         return abs(wantedSec - gotSec) <= maxDriftSec
@@ -990,6 +1019,7 @@ internal object KoTrackMatcher {
             val effectiveVersions = got.versions + (albumMarks intersect NOVOCAL_TAKES) +
                 (albumMarks intersect wanted.versions)
             if (wanted.versions != effectiveVersions) return "version"
+            if (liveReleaseOnlyOnCandidate(candidate, target, wanted)) return "version" // [KO] live-album
             if (target.artist.isNotBlank()) {
                 val sameArtist = (candidate.artist.isNotBlank() &&
                     namesTheSameArtist(target.artist, candidate.artist)) ||
