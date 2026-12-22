@@ -2866,7 +2866,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // see [SourceResolver.substituteForYouTube] — which upgrades
                     // the ones it holds without any of them having to be a
                     // separate row to pick between.
-                    val result = YtMusicRepository.searchPage(
+                    val result = com.music.bitchord.ko.KoSearch.searchPage( // [KO] English songs hl=ko drops
                         request.query,
                         request.filter,
                         request.anonymous,
