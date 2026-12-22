@@ -163,14 +163,11 @@ object AppUpdateChecker {
      */
     suspend fun noticeUpstream(context: Context) = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(LATEST_RELEASE_URL)
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            val body = Http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.string()
-            } ?: return@runCatching
-            val release = json.parseToJsonElement(body) as? JsonObject ?: return@runCatching
+            // Upstream 1.11.1 is moving repos: ask both and go by the newer, as [check] does.
+            val abis = Build.SUPPORTED_ABIS.toList()
+            val release = newest(
+                RELEASE_REPOS.map { repo -> candidateFrom(repo, isTv = false, abis, BuildConfig.UPDATE_APK_PREFIX) },
+            )?.release ?: return@runCatching
             if (release["draft"]?.jsonPrimitive?.contentOrNull == "true") return@runCatching
             if (release["prerelease"]?.jsonPrimitive?.contentOrNull == "true") return@runCatching
             val latest = release["tag_name"]?.jsonPrimitive?.contentOrNull?.trim()?.removePrefix("v")

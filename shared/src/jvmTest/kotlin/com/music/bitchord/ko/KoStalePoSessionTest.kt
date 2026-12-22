@@ -132,7 +132,9 @@ class KoStalePoSessionTest {
         assertEquals(3, Regex("""freshSessionRetry\(videoId, found, staleRetried\)""").findAll(resolver).count())
         assertEquals(2, Regex("""throwIfStaleHeld\(videoId, reason\)""").findAll(resolver).count())
         assertTrue("if (!KoStalePoSession.verdictHeld(videoId)) return" in resolver)
-        assertTrue("repeat(INNERTUBEX_ATTEMPTS + 1)" in resolver)
+        // One extra pass for the re-ask, one for upstream 1.11.1's IPv4 trial, and neither unearned.
+        assertTrue("repeat(INNERTUBEX_ATTEMPTS + 2)" in resolver)
+        assertTrue("if (attempt >= INNERTUBEX_ATTEMPTS + bonus) return visionOsByName()" in resolver)
         assertTrue("refresh = { Innertube.ensureVisitorData(refresh = true) }" in resolver)
         val itx = source("data/innertube/InnerTubeXResolver.kt")
         assertTrue("visitorData = visitor," in itx, "the minted URL must carry the visitor it was minted for")

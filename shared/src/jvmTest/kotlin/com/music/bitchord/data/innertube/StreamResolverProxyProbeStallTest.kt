@@ -93,7 +93,7 @@ class StreamResolverProxyProbeStallTest {
 
         val itx = resolver.substringAfter("private suspend fun innerTubeXStream(")
             .substringBefore("private fun directStream(")
-        assertTrue(Regex("""onProbe\(verdict\)""").findAll(itx).count() == 2, "preferred and walked probes both report")
+        assertTrue(Regex("""onProbe\(verdict\)""").findAll(itx).count() == 3, "visionOS-by-name, preferred and walked probes all report")
         val direct = resolver.substringAfter("private fun directProbe(").substringBefore("private suspend fun askAsUpload(")
         assertTrue("onProbe(verdict)" in direct)
         val uploads = resolver.substringAfter("private suspend fun innerTubeXStreamAllowingUploads(")
