@@ -2,6 +2,7 @@ package com.music.bitchord.data.innertube
 
 import com.music.bitchord.data.MonotonicClock
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.YouTubeAddressFamily
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.net.BlockedStartPolicy
@@ -62,6 +63,7 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerMana
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream as NewPipeVideoStream
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
@@ -1943,6 +1945,31 @@ object StreamResolver {
         // for every track. InnerTubeX already walks its own catalog, but
         // excluding the profile by name when it is known saves the dead ask.
         if (MusicGateFallback.isActive() || com.music.bitchord.data.net.YouTubeProxy.config.usable) skip += "WEB_REMIX"
+        // Upstream 1.11.1: InnerTubeX's own rules can leave visionOS out of a walk, so a walk
+        // that found nothing asks it by name, once. It is anonymous (no use for an upload).
+        // [KO] Not on the proxy or in the fast rescue walk: both have a next step waiting.
+        suspend fun visionOsByName(): Stream? {
+            if (viaProxy || uploaded || abortAfterFirstRefusal || skip.any(::isVisionOs)) return null
+            TrackLog.d(TAG, "$videoId: nothing from InnerTubeX's own order; asking visionOS by name")
+            val found = try {
+                InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a, preferredClientId = VISIONOS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.w(TAG, "InnerTubeX $VISIONOS failed for $videoId: ${e.message}")
+                null
+            } ?: return null
+            val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url, viaProxy) }
+            onProbe(verdict)
+            if (verdict != Probe.OK) {
+                TrackLog.w(TAG, "InnerTubeX ${found.profileId} minted an unusable URL for $videoId: $verdict")
+                return null
+            }
+            TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
+            InnerTubeXResolver.manifestIdForProfile(found.profileId)
+                ?.let { onServed(ResolutionOrder.itx(it), "InnerTubeX ${found.profileId}") }
+            return Stream(found.url, found.kbps, found.mimeType, found.loudnessDb)
+        }
         // The proxy's ordinary catalog can enter a cipher-heavy client before Creator.
         // Give the known working client one bounded ask, with the same byte probe.
         val creator = creatorFirstManifest(
@@ -2035,10 +2062,15 @@ object StreamResolver {
                 if (!again) skip += found.profileId
             }
         }
-        var bonus = false // [KO] vis1217: one extra attempt after a fresh-session re-ask in this loop
-        repeat(INNERTUBEX_ATTEMPTS + 1) { attempt ->
-            if (attempt == INNERTUBEX_ATTEMPTS && !bonus) return null // [KO] vis1217
-            val step = if (bonus) attempt - 1 else attempt // [KO] vis1217: the ask the re-ask stands in for
+        // [KO] vis1217: extra attempts, one for a fresh-session re-ask and one for upstream 1.11.1's IPv4 trial.
+        var bonus = 0
+        // The network a trial of IPv4 is running on, while the link it asked for is out.
+        var ipv4Trial: String? = null
+        var ipv4Asked = false
+        try {
+        repeat(INNERTUBEX_ATTEMPTS + 2) { attempt ->
+            if (attempt >= INNERTUBEX_ATTEMPTS + bonus) return visionOsByName()
+            val step = attempt - bonus // [KO] vis1217: the ask the re-ask stands in for
             val found = try {
                 InnerTubeXResolver.extract(
                     videoId,
@@ -2080,10 +2112,14 @@ object StreamResolver {
                     skip += "WEB_REMIX"
                     return@repeat
                 }
-                return null
-            } ?: return null
+                // YouTube's own verdict stands; anything less leaves visionOS its turn.
+                return if (UnplayableReason.isDefinitive(e.message)) null else visionOsByName()
+            } ?: return visionOsByName()
             val verdict = timed("$videoId InnerTubeX ${found.profileId} probe") { probe(found.url, viaProxy) }
             onProbe(verdict) // [KO] review T1
+            ipv4Trial?.let { YouTubeAddressFamily.endTrial(it, played = verdict == Probe.OK) }
+            ipv4Trial = null
+            if (!viaProxy) InnerTubeXResolver.onProbed(found.profileId, verdict == Probe.OK)
             if (verdict == Probe.OK) {
                 TrackLog.d(TAG, "resolved $videoId via InnerTubeX ${found.profileId} @ ${found.kbps}kbps")
                 val manifest = InnerTubeXResolver.manifestIdForProfile(found.profileId)
@@ -2103,12 +2139,22 @@ object StreamResolver {
                 // [KO] vis1217: a stale PO session asks the same client once more with the fresh visitor.
                 if (freshSessionRetry(videoId, found, staleRetried)) {
                     staleRetried = true
-                    bonus = true
+                    bonus++
                     return@repeat
                 }
                 if (abortAfterFirstRefusal) {
                     TrackLog.w(TAG, "InnerTubeX ${found.profileId} refused $videoId; not repeating the client")
                     return null
+                }
+                // Upstream 1.11.1: the link may be refused only for leaving by another address
+                // family than the one it was minted on. [KO] The direct route alone, once a walk.
+                if (!viaProxy && !ipv4Asked) {
+                    ipv4Asked = true
+                    ipv4Trial = YouTubeAddressFamily.beginTrial()
+                    if (ipv4Trial != null) {
+                        bonus++
+                        return@repeat
+                    }
                 }
             }
             skip += found.profileId
@@ -2119,8 +2165,16 @@ object StreamResolver {
                 askAsUpload(videoId, maxKbps, requireM4a, viaProxy, onServed)?.let { return it }
             }
         }
-        return null
+        } finally {
+            // A trial whose link never got as far as the probe proved nothing.
+            ipv4Trial?.let { YouTubeAddressFamily.endTrial(it, played = false) }
+        }
+        return visionOsByName()
     }
+
+    private const val VISIONOS = InnerTubeXResolver.VISIONOS_CLIENT
+
+    private fun isVisionOs(profileId: String) = profileId.startsWith(VISIONOS)
 
     /**
      * A probed stream from [DirectClientResolver]'s anonymous IOS/ANDROID
@@ -3447,6 +3501,71 @@ object StreamResolver {
             )
         }
     }
+
+    /** What a picture NewPipe found carries for a profile, where InnerTubeX's carry a catalog id. */
+    const val NEWPIPE_VIDEO_PROFILE = "NEWPIPE"
+
+    /**
+     * [videoId]'s picture from NewPipe: a video-only stream at most [maxHeight]
+     * tall, for when every client InnerTubeX may use for video has been turned
+     * away.
+     *
+     * With SABR off, InnerTubeX can take a picture from only three clients
+     * (TVHTML5_SIMPLY, WEB_REMIX and WEB_CREATOR), and YouTube can refuse all
+     * three for one listener while serving the same video to anyone else. NewPipe
+     * asks with clients of its own, so it is a second opinion rather than the
+     * same refusal again.
+     *
+     * Behind [extractionGate] like the audio fallback, since both drive NewPipe's
+     * player JavaScript; each of its requests is bounded by
+     * [EXTRACTOR_TIMEOUT_SECONDS], so a picture can't hold up a track's audio for long.
+     *
+     * H.264 is preferred at a given height and AV1 avoided where anything else
+     * exists: a phone without an AV1 decoder in hardware would decode it in
+     * software, or not at all.
+     *
+     * @return null when NewPipe has no video-only stream either.
+     */
+    suspend fun newPipeVideo(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? =
+        extractionGate.withLock {
+            withContext(Dispatchers.IO) {
+                val extractor = ServiceList.YouTube.getStreamExtractor(
+                    "https://www.youtube.com/watch?v=$videoId",
+                )
+                extractor.fetchPage()
+                val all = extractor.videoOnlyStreams.filter {
+                    !it.content.isNullOrBlank() &&
+                        it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+                        it.height > 0
+                }
+                val decodable = all.filterNot { it.isAv1 }.ifEmpty { all }
+                val fitting = decodable.filter { it.height <= maxHeight }
+                    .ifEmpty { decodable.minByOrNull { it.height }?.let(::listOf).orEmpty() }
+                val pick = fitting.maxWithOrNull(
+                    compareBy<NewPipeVideoStream>({ it.height }, { it.isH264 }, { it.bitrate }),
+                ) ?: return@withContext null
+                val url = pick.content
+                TrackLog.d(
+                    TAG,
+                    "NewPipe picture for $videoId: ${pick.width}x${pick.height} ${pick.codec} " +
+                        "(${all.size} video-only streams)",
+                    about = videoId,
+                )
+                InnerTubeXResolver.VideoStream(
+                    videoId = videoId,
+                    url = url,
+                    width = pick.width,
+                    height = pick.height,
+                    mimeType = pick.format?.mimeType.orEmpty(),
+                    headers = PlayerClient.forStreamUrl(url).mediaHeaders(),
+                    heights = all.map { it.height }.distinct().sortedDescending(),
+                    profileId = NEWPIPE_VIDEO_PROFILE,
+                )
+            }
+        }
+
+    private val NewPipeVideoStream.isH264: Boolean get() = codec?.startsWith("avc1") == true
+    private val NewPipeVideoStream.isAv1: Boolean get() = codec?.startsWith("av01") == true
 
     /**
      * The container, which is all NewPipe's mime type reports.

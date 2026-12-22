@@ -9,6 +9,7 @@ import com.metrolist.innertubex.cipher.RemotePlayerConfigStore
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.PoTokenResult
 import com.metrolist.innertubex.extraction.StreamResolveException
@@ -190,7 +191,9 @@ object InnerTubeXResolver {
     }
 
     private fun httpClient(client: OkHttpClient) = HttpClient(OkHttp) {
-        engine { preconfigured = client }
+        // The given transport, plus a look at each player answer for YouTube's
+        // own reason when it turns a client away: see [PlayabilityLog].
+        engine { preconfigured = client.newBuilder().addInterceptor(PlayabilityLog.interceptor).build() }
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true })
         }
@@ -316,6 +319,9 @@ object InnerTubeXResolver {
      * ask is then [AudioQuality.HIGH] — highest bitrate wins — since AUTO's
      * scoring would happily settle for 251. Signed out, InnerTubeX ignores it.
      *
+     * Signed in without Premium audio, an ordinary song is asked of the
+     * signed-in WEB_REMIX first: see [signedInFirst].
+     *
      * @return a stream for [videoId], or null when every client InnerTubeX would
      *   try is refused or [skipClients] has ruled it out.
      * @param viaProxy sends this one walk, and the media fetch it mints,
@@ -355,7 +361,7 @@ object InnerTubeXResolver {
         val dead = if (preferredClientId == null) com.music.bitchord.ko.KoDeadClients.dead(deadRoute) - skip else emptySet()
         // Premium's rung is ~256kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
-        suspend fun walk(excludedClients: Set<String>) = withContext(com.music.bitchord.ko.KoDeadClients.walkContext(deadRoute, videoId)) {
+        suspend fun walk(excludedClients: Set<String>, client: String? = preferredClientId) = withContext(com.music.bitchord.ko.KoDeadClients.walkContext(deadRoute, videoId)) {
             walker.extract(
                 videoId = videoId,
                 hints = ContentHints(
@@ -364,7 +370,7 @@ object InnerTubeXResolver {
                     // client instead of walking its catalog from the top. Used to
                     // lead with the profile that served the last track — see
                     // [ResolutionOrder]; null keeps the measured default order.
-                    playbackClientOverrideId = preferredClientId,
+                    playbackClientOverrideId = client,
                 )
                     .withPremium(premiumOpus)
                     .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
@@ -378,8 +384,22 @@ object InnerTubeXResolver {
                 clientPlaybackNonce = generateClientPlaybackNonce(),
             )
         }
+        // Upstream 1.11.1: an ordinary song is asked of the account first. [KO] never on
+        // the proxy, where that client is the gated one, nor over a client the caller named.
+        val signedIn = if (preferredClientId == null && !viaProxy && signedInFirst(premiumOpus, uploaded, skip + dead)) {
+            try {
+                walk(skip, SIGNED_IN_CLIENT)?.takeIf { it.sabrBootstrap == null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.d(TAG, "signed-in $SIGNED_IN_CLIENT found nothing for $videoId: ${e.message}", about = videoId)
+                null
+            }.also { if (it == null) onSignedInFirstFailed() }
+        } else {
+            null
+        }
         // [KO] fix1119 F3: a failure without them, even "definitely gone", is not the verdict; ask them too.
-        val stream = com.music.bitchord.ko.KoDeadClients.walkSkippingDead(dead, { skipDead -> walk(if (skipDead) skip + dead else skip) }) { e ->
+        val stream = signedIn ?: com.music.bitchord.ko.KoDeadClients.walkSkippingDead(dead, { skipDead -> walk(if (skipDead) skip + dead else skip) }) { e ->
             TrackLog.w(TAG, "InnerTubeX walk without ${dead.joinToString()} failed for $videoId: ${e.message}; asking them too")
         } ?: return null
         com.music.bitchord.ko.KoDeadClients.served(deadRoute, stream.clientName) // [KO] UPG-speed 1
@@ -399,6 +419,58 @@ object InnerTubeXResolver {
         if (minted.size >= MAX_REMEMBERED) minted.clear()
         minted[extracted.url] = extracted
         return extracted
+    }
+
+    // ---- Signed in first ----------------------------------------------------
+
+    /** Signed-in asks that found nothing or whose link was refused, in a row. */
+    @Volatile
+    private var signedInFailures = 0
+
+    /** Until when ([MonotonicClock]) ordinary songs skip the signed-in ask. */
+    @Volatile
+    private var signedInPausedUntil = 0L
+
+    /**
+     * Whether to ask the signed-in [SIGNED_IN_CLIENT] before InnerTubeX's usual
+     * order.
+     *
+     * Left alone, InnerTubeX asks for an ordinary song with the anonymous
+     * clients first (VISIONOS, ANDROID_VR, iOS), which can't carry an account
+     * at all, and reaches the web clients, which can, only when those fail.
+     * Premium audio, uploads and explicit or age-gated tracks already go
+     * signed in first; this does the same for everything else a signed-in
+     * listener plays. Naming the client is the only way to ask for that:
+     * InnerTubeX has no hint meaning "prefer the account".
+     *
+     * Not tried when the client has already been refused for this track. After
+     * [SIGNED_IN_FAILURE_LIMIT] failures in a row it is paused for
+     * [SIGNED_IN_PAUSE_MS]. A free account's WEB_REMIX links can be refused past
+     * the first megabyte, and every track shouldn't pay a request for that.
+     */
+    private fun signedInFirst(premiumOpus: Boolean, uploaded: Boolean, excludedClients: Set<String>): Boolean =
+        !premiumOpus && !uploaded &&
+            !Innertube.cookie.isNullOrBlank() &&
+            excludedClients.none(::isSignedInClient) &&
+            MonotonicClock.nowMs() >= signedInPausedUntil
+
+    private fun isSignedInClient(profileId: String): Boolean =
+        profileId == SIGNED_IN_CLIENT || profileId.startsWith("${SIGNED_IN_CLIENT}__")
+
+    /**
+     * How a probe of a link from [profileId] went, so the signed-in ask learns
+     * when the account's links are refused. Other clients' links say nothing about it.
+     */
+    fun onProbed(profileId: String, playable: Boolean) {
+        if (!isSignedInClient(profileId)) return
+        if (playable) signedInFailures = 0 else onSignedInFirstFailed()
+    }
+
+    private fun onSignedInFirstFailed() {
+        if (++signedInFailures < SIGNED_IN_FAILURE_LIMIT) return
+        signedInFailures = 0
+        signedInPausedUntil = MonotonicClock.nowMs() + SIGNED_IN_PAUSE_MS
+        TrackLog.w(TAG, "signed-in $SIGNED_IN_CLIENT failed $SIGNED_IN_FAILURE_LIMIT times in a row; anonymous first for a while")
     }
 
     /** A music video's picture: a video-only stream, and the identity its fetch has to wear. */
@@ -428,6 +500,9 @@ object InnerTubeXResolver {
      * the request budget goes on `LOGIN_REQUIRED`s. Saying so drops them, puts
      * the signed-in clients first and retries a refused one with a fresh PoToken.
      *
+     * [client] names the one client to ask, past InnerTubeX's own rules for
+     * which clients may serve video: see [VISIONOS_CLIENT].
+     *
      * @param skipClients profiles refused for this picture already.
      * @param preferredClientId the manifest that served the audio last (see
      *   [StreamResolver.preferredInnerTubeXClient]), retried for the picture
@@ -444,8 +519,10 @@ object InnerTubeXResolver {
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
         preferredClientId: String? = null,
+        client: String? = null,
     ): VideoStream? {
         val excluded = pictureExcludedClients(excludedFor(videoId), skipClients)
+        if (client != null) return askVideo(videoId, maxHeight, excluded, ageRestricted, client)
         return extractVideoWithFallback(preferredClientId, excluded) { clientId ->
             askVideo(videoId, maxHeight, excluded, ageRestricted, clientId)
         }
@@ -655,6 +732,9 @@ object InnerTubeXResolver {
     fun onSessionChanged() {
         excluded.clear()
         minted.clear()
+        // Another account, or none: what the last one's signed-in asks met says nothing of it.
+        signedInFailures = 0
+        signedInPausedUntil = 0L
         // A new cookie or visitor means a new player config and PoToken binding,
         // but only for a walk that was already justified by a screen or a play.
         // Starting one here would make a background session refresh pay the
@@ -693,5 +773,25 @@ object InnerTubeXResolver {
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L
+    /**
+     * The anonymous visionOS client, as the fallback for pictures and audio
+     * both. For audio InnerTubeX has it in its own order, but behind the
+     * signed-in clients for Premium, explicit and age-restricted asks, and
+     * only for the tracks its rules allow; named, it is asked early and for
+     * any track. For pictures: InnerTubeX 0.7.0
+     * took music videos from it, and BitChord 1.9 to 1.10.1 played them that way;
+     * from 0.7.3 InnerTubeX keeps it to audio ("legacy direct playback verified
+     * for normal and explicit audio only"), unverified for video rather than
+     * found broken. Named outright, InnerTubeX lets it serve video again. That
+     * matters to listeners whose TVHTML5_SIMPLY, WEB_REMIX and WEB_CREATOR are
+     * all refused: with SABR off, those three were the only clients left.
+     */
+    const val VISIONOS_CLIENT = "VISIONOS_0_1"
+
+    /** The signed-in client an ordinary song is asked of first: YouTube Music's own web app. */
+    private const val SIGNED_IN_CLIENT = "WEB_REMIX"
+    private const val SIGNED_IN_FAILURE_LIMIT = 3
+
+    private const val SIGNED_IN_PAUSE_MS = 30 * 60 * 1000L
     private const val MAX_REMEMBERED = 64
 }
