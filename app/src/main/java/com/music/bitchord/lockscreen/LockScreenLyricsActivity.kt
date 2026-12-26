@@ -74,10 +74,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.music.bitchord.R
-import com.music.bitchord.data.lyrics.LyricLine
-import com.music.bitchord.data.lyrics.LyricsTranslation
 import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.playback.TranslationAhead
+import com.music.bitchord.ko.rememberLockScreenTranslation
 import com.music.bitchord.playback.rememberMediaController
 import com.music.bitchord.playback.rememberPlayerState
 import com.music.bitchord.ui.player.StandaloneLyricsPanel
@@ -93,11 +91,8 @@ import com.music.bitchord.sharedui.resources.ic_player_previous
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The lyrics, large, over the lock screen: the time, the player's own lyric
@@ -209,27 +204,7 @@ private fun LockScreenLyricsScreen(onUnlock: () -> Unit, onClose: () -> Unit) {
     val lines = entry?.takeIf { it.videoId == song?.videoId }?.lines.orEmpty()
     val hasWords = remember(lines) { lines.any { it.text.isNotBlank() } }
 
-    // The translation, small under each line — the same one the player shows,
-    // usually already made ahead of time and answered from the cache.
-    // Kept per song, not per list: the lines re-timed onto the video arrive
-    // as a new list, and the translation stays up while it follows them.
-    val textKey = remember(lines) { lines.joinToString("\n") { it.text } }
-    var translated by remember(song?.videoId, textKey) { mutableStateOf<List<LyricLine>?>(null) }
-    LaunchedEffect(song?.videoId, lines) {
-        val id = song?.videoId ?: return@LaunchedEffect
-        if (lines.isEmpty()) return@LaunchedEffect
-        val target = TranslationAhead.targetLanguage(context)
-        val result = try {
-            withContext(Dispatchers.IO) { LyricsTranslation.translate(id, lines, target) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
-        (result as? LyricsTranslation.Result.Translated)?.lines
-            ?.takeIf { it.size == lines.size }
-            ?.let { translated = it }
-    }
+    val translated = rememberLockScreenTranslation(song?.videoId, lines)
 
     // Swiping up lifts the whole screen with the finger, the way the system
     // lock screen does; far enough, and the system is asked to unlock.

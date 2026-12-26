@@ -133,6 +133,7 @@ import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ko.rememberLockScreenTranslation
 import com.music.bitchord.lockscreen.NowPlayingLyrics
 import com.music.bitchord.playback.ACTION_TOGGLE_FAVORITE
 import com.music.bitchord.playback.rememberMediaController
@@ -708,8 +709,11 @@ private fun LockScreenChrome(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val lyrics = rememberLockScreenLyrics(song, durationMs)
+                    // [KO] lock-screen translation: the small line under each lyric, as in the player.
+                    val translated = rememberLockScreenTranslation(song.videoId, lyrics.lines.orEmpty().takeIf { lyrics.checked }.orEmpty())
                     LockScreenLyrics(
                         lines = lyrics.lines,
+                        subLines = translated,
                         trackKey = song.videoId,
                         looking = !lyrics.checked,
                         position = position,

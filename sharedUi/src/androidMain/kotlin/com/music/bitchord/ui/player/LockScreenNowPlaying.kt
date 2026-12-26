@@ -413,11 +413,14 @@ fun LockScreenLyrics(
     /** Where the sung line sits from the panel's top: below whatever fade is laid over it. */
     focusTop: Dp,
     modifier: Modifier = Modifier,
+    /** [KO] Translated copies of [lines], index for index; null for none. */
+    subLines: List<LyricLine>? = null,
 ) {
     val playhead = rememberLyricPlayhead(position)
     val offsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
     LyricsPanel(
         lines = lines.orEmpty(),
+        subLines = subLines?.takeIf { it.size == lines?.size },
         trackKey = trackKey,
         playhead = playhead,
         looking = looking,
