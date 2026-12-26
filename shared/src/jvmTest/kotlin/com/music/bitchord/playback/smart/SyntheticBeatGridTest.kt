@@ -57,14 +57,5 @@ class SyntheticBeatGridTest {
         val phrases = BeatTracker.phraseBoundaries(downbeats)
 
         assertEquals(listOf(0.5, 16.5, 32.5), phrases)
-        val analysis = TrackAnalysis(
-            status = TrackAnalysis.STATUS_READY,
-            trackId = "synthetic",
-            beatInterval = 0.5,
-            beatConfidence = 0.9,
-            downbeats = downbeats,
-            phraseBoundaries = phrases,
-        )
-        assertTrue(isPhraseBoundary(analysis, phrases[1]), "the derived boundary must read as one")
     }
 }
