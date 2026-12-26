@@ -19,12 +19,20 @@ class PlayFromLongListBoundedTest {
         val body = main.substring(start, main.indexOf("val play: (List<Song>, Int) -> Unit", start))
         assertTrue(
             "playFrom must route lists above MAX_PHYSICAL_CONTEXT to playBoundedContext",
-            Regex("""val bounded = boundedContext \|\| \w+\.size > BoundedQueuePlanner\.MAX_PHYSICAL_CONTEXT""")
+            Regex("""val bounded = boundedContext \|\|\s+\(!fullQueue && \w+\.size > BoundedQueuePlanner\.MAX_PHYSICAL_CONTEXT\)""")
                 .containsMatchIn(body),
         )
         assertTrue(
             "the bounded branch must use that rule, not boundedContext alone",
             "if (bounded && !CastController.state.value.casting)" in body,
+        )
+        // v1.12's one exception, for a short and complete playlist only.
+        assertTrue("fullQueue must be off unless asked for", "fullQueue: Boolean = false" in body)
+        assertTrue(
+            "the only caller asking for it must cap the list",
+            Regex("fullQueue = (?!false)").findAll(main).count() == 1 && "fullQueue = whole," in main &&
+                Regex("""val whole = playlist\.continuation == null &&\s+queue\.size <= ChristmasProgress\.FULL_QUEUE_MAX""")
+                    .containsMatchIn(main),
         )
     }
 }
