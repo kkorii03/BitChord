@@ -35,10 +35,10 @@ internal object KoCrossfadeGain {
     fun fall(progress: Float): Float =
         cos(progress.coerceIn(0f, 1f) * PI.toFloat() / 2f)
 
-    /** The production incoming fader: every Automix style uses this pair. */
+    /** The incoming half of the equal-power pair; a planned mix rides its style's own lanes. */
     fun mixRise(progress: Float): Float = rise(progress)
 
-    /** The production outgoing fader: every Automix style uses this pair. */
+    /** The outgoing half of the equal-power pair; a planned mix rides its style's own lanes. */
     fun mixFall(progress: Float): Float = fall(progress)
 
     /**

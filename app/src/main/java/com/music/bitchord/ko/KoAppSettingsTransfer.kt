@@ -12,6 +12,7 @@ import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.data.settings.LowPowerMode
 import com.music.bitchord.data.settings.OutputPcmMode
+import com.music.bitchord.data.settings.SmartBufferingPreference
 import com.music.bitchord.data.settings.ThemeMode
 import com.music.bitchord.data.settings.TransferApplyResult
 import com.music.bitchord.data.settings.TransferCategory
@@ -337,6 +338,16 @@ internal object KoAppSettingsTransfer {
             "resonance_enabled",
             "resonance_primary_artist_only",
             "app_proxy_enabled",
+            // [KO] up112: upstream 1.12 switches.
+            "automix_same_album",
+            SmartBufferingPreference.KEY,
+            "lock_screen_player",
+            "lock_screen_when_paused",
+            "lock_screen_large_clock",
+            "lock_screen_animated_artwork",
+            "lock_screen_tall_artwork",
+            "lock_screen_quick_actions",
+            "lock_screen_keep_awake",
         )
         ints(
             KEY_UPGRADE_LENGTH_SLACK_SECONDS,
@@ -606,6 +617,7 @@ internal object KoAppSettingsTransfer {
         put(KEY_AUTOMIX_PERFORMANCE_MODE, TransferCategory.AUTOMIX, TransferType.STRING, automix)
         put(KEY_SKIP_SILENCE, TransferCategory.AUTOMIX, TransferType.BOOLEAN)
         put(KEY_SMART_VERSION_ALIGNMENT, TransferCategory.AUTOMIX, TransferType.BOOLEAN)
+        put("automix_same_album", TransferCategory.AUTOMIX, TransferType.BOOLEAN) // [KO] up112
 
         // Lyrics: providers, order, translation and timing. No API keys.
         put(KEY_LYRICS_BLUR, TransferCategory.LYRICS, TransferType.BOOLEAN)
@@ -677,6 +689,7 @@ internal object KoAppSettingsTransfer {
         put(KEY_SHOW_QUEUE_HISTORY, TransferCategory.PLAYBACK, TransferType.BOOLEAN)
         put(KEY_FILTER_NON_MUSIC_AUDIO, TransferCategory.PLAYBACK, TransferType.BOOLEAN)
         put(KEY_AUTO_DOWNLOAD_LIKED, TransferCategory.PLAYBACK, TransferType.BOOLEAN)
+        put(SmartBufferingPreference.KEY, TransferCategory.PLAYBACK, TransferType.BOOLEAN) // [KO] up112
 
         // What the screen looks like and how the player is laid out.
         put(KEY_THEME, TransferCategory.DISPLAY, TransferType.STRING, theme)
@@ -710,6 +723,18 @@ internal object KoAppSettingsTransfer {
             "hide_home_chips",
             "disable_artist_video",
             "portrait_cover_art",
+        ).forEach { put(it, TransferCategory.DISPLAY, TransferType.BOOLEAN) }
+        // [KO] up112: upstream 1.12's lock screen player. Its switch travels like the
+        // lock-screen lyrics one does: a phone without the overlay access shows nothing,
+        // and Settings says what is missing.
+        listOf(
+            "lock_screen_player",
+            "lock_screen_when_paused",
+            "lock_screen_large_clock",
+            "lock_screen_animated_artwork",
+            "lock_screen_tall_artwork",
+            "lock_screen_quick_actions",
+            "lock_screen_keep_awake",
         ).forEach { put(it, TransferCategory.DISPLAY, TransferType.BOOLEAN) }
     }
 
@@ -749,6 +774,7 @@ internal object KoAppSettingsTransfer {
         KEY_AUTOMIX_PERFORMANCE_MODE -> AppSettings.automixPerformanceMode.value.name
         KEY_SKIP_SILENCE -> AppSettings.skipSilence.value
         KEY_SMART_VERSION_ALIGNMENT -> AppSettings.smartVersionAlignment.value
+        "automix_same_album" -> AppSettings.automixSameAlbum.value
 
         KEY_LYRICS_BLUR -> AppSettings.lyricsBlur.value
         KEY_LYRICS_OFFSET_MS -> KoLyricsRouteOffset.speakerOffset() // [KO] the speaker's, not the showing route's
@@ -800,6 +826,7 @@ internal object KoAppSettingsTransfer {
         KEY_SHOW_QUEUE_HISTORY -> AppSettings.showQueueHistory.value
         KEY_FILTER_NON_MUSIC_AUDIO -> AppSettings.filterNonMusicAudio.value
         KEY_AUTO_DOWNLOAD_LIKED -> AppSettings.autoDownloadLiked.value
+        SmartBufferingPreference.KEY -> AppSettings.smartTrackBuffering.value
 
         KEY_THEME -> AppSettings.themeMode.value.name
         KEY_REDUCE_ANIMATION -> AppSettings.reduceAnimation.value
@@ -828,6 +855,13 @@ internal object KoAppSettingsTransfer {
         "hide_home_chips" -> AppSettings.hideHomeChips.value
         "disable_artist_video" -> AppSettings.disableArtistVideo.value
         "portrait_cover_art" -> AppSettings.portraitCoverArt.value
+        "lock_screen_player" -> AppSettings.lockScreenPlayer.value
+        "lock_screen_when_paused" -> AppSettings.lockScreenWhenPaused.value
+        "lock_screen_large_clock" -> AppSettings.lockScreenLargeClock.value
+        "lock_screen_animated_artwork" -> AppSettings.lockScreenAnimatedArtwork.value
+        "lock_screen_tall_artwork" -> AppSettings.lockScreenTallArtwork.value
+        "lock_screen_quick_actions" -> AppSettings.lockScreenQuickActions.value
+        "lock_screen_keep_awake" -> AppSettings.lockScreenKeepAwake.value
 
         else -> prefs.all[key]
     }

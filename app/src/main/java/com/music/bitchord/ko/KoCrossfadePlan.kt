@@ -1,6 +1,7 @@
 package com.music.bitchord.ko
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.TrackLog
@@ -12,6 +13,7 @@ import com.music.bitchord.playback.CrossfadeController
 import com.music.bitchord.playback.CrossfadeSkipReason
 import com.music.bitchord.playback.isVideoRow
 import com.music.bitchord.playback.smart.AutomixWorkPolicy
+import com.music.bitchord.playback.smart.KoMixGuards
 
 /**
  * [KO] crossfade-skip
@@ -173,6 +175,16 @@ internal fun CrossfadeController.koLogMissingPreview() {
     TrackLog.d("BitChord", "automix-preview: none for $pair because $why", about = current?.mediaId)
 }
 
+/** [KO] crossfade-plan: what [KoMixGuards.seamReason] reads off a queue row. */
+internal fun MediaItem.koMixText(): KoMixGuards.TrackText = KoMixGuards.TrackText(
+    title = mediaMetadata.title?.toString().orEmpty(),
+    artist = mediaMetadata.artist?.toString().orEmpty(),
+    album = mediaMetadata.albumTitle?.toString().orEmpty(),
+)
+
+/** Length of the plain fade a video pair gets when the manual slider is off, in seconds. */
+private const val VIDEO_PAIR_FADE_SECONDS = 6.0
+
 /** [KO] crossfade-video-fallback */
 internal data class KoAutoTransitionPlan(
     val smartPass: Boolean,
@@ -207,7 +219,7 @@ internal fun CrossfadeController.koChooseAutoTransition(
 
     val fallbackLength = automixVideoPair && configuredFadeMs() <= 0L
     val fade = if (fallbackLength) {
-        minOf((CrossfadeController.DEFAULT_SMART_FALLBACK_SECONDS * 1000).toLong(), duration / 3).coerceAtLeast(0L)
+        minOf((VIDEO_PAIR_FADE_SECONDS * 1000).toLong(), duration / 3).coerceAtLeast(0L)
     } else {
         if (configuredFadeMs() <= 0L) return null
         fadeFor(duration)

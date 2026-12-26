@@ -17,6 +17,7 @@ import com.music.bitchord.playback.AudioCache.Upcoming
 import com.music.bitchord.playback.BatteryPolicy
 import com.music.bitchord.playback.HqHostTracker
 import com.music.bitchord.playback.OriginalVersion
+import com.music.bitchord.playback.SmartTrackBuffer
 import com.music.bitchord.playback.StreamChoice
 import com.music.bitchord.playback.StreamContainer
 import com.music.bitchord.playback.smart.HqAudioVerify
@@ -357,7 +358,12 @@ class KoPrefetchQueue(
                             // Another host is unaffected and proceeds at once.
                             HqHostTracker.awaitIdle(nextHost, exceptTrack = next)
                             fetchRange(next, 0, PRELOAD_BYTES)
-                            fetchWhole(next)
+                            // The playing track's own copy goes first while it is
+                            // still filling: that is the one that has to survive a
+                            // dropped connection, and two full-track downloads
+                            // would split the connection between them. The next
+                            // track still gets its head preload above.
+                            if (!SmartTrackBuffer.holdsBandwidthForCurrentTrack()) fetchWhole(next)
                         } finally {
                             tracker.releaseReadAhead(readAheadKey)
                             retryAnalysisHead(next)

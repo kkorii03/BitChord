@@ -43,9 +43,11 @@ internal fun timedLyrics(page: JsonObject): List<LyricLine>? {
     val data = findArray(page, "timedLyricsData") ?: return null
     return data.mapNotNull { element ->
         val line = element as? JsonObject ?: return@mapNotNull null
-        // [KO] A note-only row is a break, not a sung line; the gaps below stand for it.
+        // A line of just "♪" is the break YouTube Music marks for itself.
+        // [KO] The gaps below stand for it, from the moment the line before it ends, and
+        // only where it lasts [MIN_GAP_MS]: a shorter one does not interrupt the line.
         val text = (line["lyricLine"] as? JsonPrimitive)?.contentOrNull?.trim(' ', '\n', '♪').orEmpty()
-        if (text.isEmpty()) return@mapNotNull null
+        if (text.isEmpty() || isInstrumentalMark(text)) return@mapNotNull null
         val cue = line["cueRange"] as? JsonObject
         val start = (cue?.get("startTimeMilliseconds") as? JsonPrimitive)
             ?.contentOrNull?.toLongOrNull() ?: return@mapNotNull null
@@ -61,7 +63,9 @@ internal fun plainLyrics(page: JsonObject): List<LyricLine>? {
         ?: return null
     val text = shelf["description"]?.youtubeStrings()?.joinToString("").orEmpty().trim()
     return text.lineSequence().map(String::trim).filter(String::isNotEmpty)
-        .map { LyricLine(0L, it) }.toList().takeIf { it.isNotEmpty() }
+        .map { LyricLine(0L, if (isInstrumentalMark(it)) "" else it) }.toList()
+        .withoutDoubledGaps().dropWhile { it.isGap }.dropLastWhile { it.isGap }
+        .takeIf { it.isNotEmpty() }
 }
 
 /** First array named [name] anywhere in [element], depth-first. */

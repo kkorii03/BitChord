@@ -434,6 +434,32 @@ class SettingsTransferEdgeCasesTest {
         assertNull(limit.normalize("120"))
     }
 
+    /** up112: a switch missing from the whitelist is dropped from the file without a word. */
+    @Test
+    fun `the 1_12 switches travel with the settings`() {
+        val switches = setOf(
+            "automix_same_album",
+            SmartBufferingPreference.KEY,
+            "lock_screen_player",
+            "lock_screen_when_paused",
+            "lock_screen_large_clock",
+            "lock_screen_animated_artwork",
+            "lock_screen_tall_artwork",
+            "lock_screen_quick_actions",
+            "lock_screen_keep_awake",
+        )
+        val file = SettingsTransfer.buildFile(
+            rawSettings = switches.associateWith { true },
+            sources = emptyList(),
+            proxy = null,
+        )
+
+        assertEquals(switches, file.settings.keys)
+        val parsed = SettingsTransfer.readSettings(file)
+        assertEquals(switches.associateWith { true }, parsed.values)
+        assertEquals(0, parsed.skipped)
+    }
+
     @Test
     fun `an oversized settings file is refused instead of being read whole`() {
         val oversized = ByteArrayInputStream(

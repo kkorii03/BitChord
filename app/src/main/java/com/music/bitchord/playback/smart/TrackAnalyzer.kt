@@ -58,6 +58,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.pow
 import java.util.Locale
 
 /** Moves every time in [TrackFeatures.Features] by [offset] seconds. */
@@ -166,11 +167,7 @@ internal fun mergeWindowResults(
         else -> head
     }
     val mergeBeatInterval = head.beatInterval.takeIf { it > 0 } ?: tail.beatInterval
-    // [KO] Both windows' bars (c2-analyzer-crossfade-3). The energy and
-    // low-energy curves and the vocal mask stay the tail's: readers assume
-    // one evenly sampled curve (audibleSecondsBetween divides its span by
-    // the sample count, the 85th-percentile reference is taken over the
-    // whole curve), and a head+tail curve with a gap breaks both.
+    // [KO] Both windows' bars (c2-analyzer-crossfade-3).
     val mergedDownbeats = mergeWindowDownbeats(head.downbeats, tail.downbeats, mergeBeatInterval)
     // The tail window opens on whatever bar the last 45 s happens to start
     // on, so its phrase list cannot be indexed from zero. Re-derive it on
@@ -200,11 +197,53 @@ internal fun mergeWindowResults(
         introEndTime = head.introEndTime.takeIf { it > 0 } ?: tail.introEndTime,
         mixInTime = head.mixInTime.takeIf { it > 0 } ?: tail.mixInTime,
         mixInCandidates = head.mixInCandidates.ifEmpty { tail.mixInCandidates },
-        energyCurve = tail.energyCurve.ifEmpty { head.energyCurve },
+        // [KO] Both ends, on one scale: v1.12's planner reads the incoming song's
+        // opening and the outgoing one's ending off this curve, by time and across a gap.
+        energyCurve = joinWindowEnergy(head, tail),
         lowEnergyCurve = tail.lowEnergyCurve.ifEmpty { head.lowEnergyCurve },
         vocalActivityMask = tail.vocalActivityMask.ifEmpty { head.vocalActivityMask },
         vocalProbability = tail.vocalProbability.takeIf { it > 0.0 } ?: head.vocalProbability,
+        // [KO] What MixPlanner reads each end by: its own grid, voice and level.
+        headBeats = head.headBeats,
+        tailBeats = tail.tailBeats,
+        vocalWindows = head.vocalWindows + tail.vocalWindows,
+        levelWindows = head.levelWindows + tail.levelWindows,
     )
+}
+
+/**
+ * [KO] The two windows' energy curves as one, ascending. Each window's curve is
+ * scaled against its own loud passages, so the quieter window is brought down by
+ * the level between them; otherwise a hushed opening read as loud as the finale.
+ * Where the windows of a short track overlap, the tail's samples stand.
+ */
+internal fun joinWindowEnergy(head: TrackAnalysis, tail: TrackAnalysis): List<EnergySample> {
+    if (head.energyCurve.isEmpty()) return tail.energyCurve
+    if (tail.energyCurve.isEmpty()) return head.energyCurve
+    val gap = if (head.loudnessLufs != 0.0 && tail.loudnessLufs != 0.0) {
+        (head.loudnessLufs - tail.loudnessLufs).orZero()
+    } else {
+        0.0
+    }
+    fun List<EnergySample>.at(db: Double): List<EnergySample> {
+        if (db >= 0.0) return this
+        val scale = 10.0.pow(db / 20)
+        return map { it.copy(energy = it.energy * scale) }
+    }
+    val from = tail.energyCurve.first().time
+    return head.energyCurve.filter { it.time < from }.at(gap) + tail.energyCurve.at(-gap)
+}
+
+/**
+ * [KO] The grid of one end of a track: the beat model's, or the DSP's where the
+ * model found none. With no side at all the planner extrapolates the whole
+ * track's grid from its first bar, minutes away from the ending it is mixed on.
+ */
+internal fun windowBeats(grid: BeatTracker.Grid?, features: TrackFeatures.Features?): BeatSide? = when {
+    grid != null -> BeatSide(grid.beats, grid.downbeats, grid.bpm, grid.beatConfidence)
+    features != null && features.bpm > 0 && features.downbeats.isNotEmpty() ->
+        BeatSide(features.downbeats, features.downbeats, features.bpm, features.beatConfidence)
+    else -> null
 }
 
 /**
@@ -232,11 +271,11 @@ internal class AnalysisCancel {
 
 /**
  * Produces [TrackAnalysis] for tracks that are about to be mixed, and hands it
- * to [TransitionPlanner].
+ * to [MixPlanner].
  *
  * [analysisFor] is called from the crossfade watcher every tick, so it never
  * blocks or computes: it returns what is already known, and an unanalysed
- * track simply reads as no evidence, which the policy ladder answers with a
+ * track simply reads as no evidence, which the planner answers with a
  * plain fade.
  */
 /**
@@ -253,6 +292,8 @@ internal fun headAnalysis(
     durationSeconds: Double,
     grid: BeatTracker.Grid?,
     entry: TrackFeatures.Features?,
+    levelWindow: CurveWindow? = null,
+    vocalWindows: List<CurveWindow> = emptyList(),
 ): TrackAnalysis = TrackAnalysis(
     status = TrackAnalysis.STATUS_READY,
     trackId = trackId,
@@ -273,6 +314,13 @@ internal fun headAnalysis(
     mixInTime = entry?.mixInTime ?: 0.0,
     mixInCandidates = entry?.mixInCandidates.orEmpty(),
     vocalProbability = entry?.vocalProbability ?: 0.0,
+    // [KO] As a full copy's head pass publishes them: the planner reads how
+    // strongly this track comes in, and the blend how loud, off its opening.
+    loudnessLufs = entry?.loudnessLufs ?: 0.0,
+    energyCurve = entry?.energyCurve.orEmpty(),
+    headBeats = windowBeats(grid, entry),
+    vocalWindows = vocalWindows,
+    levelWindows = listOfNotNull(levelWindow),
 )
 
 @UnstableApi
@@ -498,7 +546,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
     /**
      * What is known about [trackId] right now: never a computation, never a
      * block. Returns an empty analysis for anything not yet finished, which
-     * [assessTransitionTier] reads as no evidence rather than as a failure.
+     * [MixPlanner] reads as no evidence rather than as a failure.
      */
     fun analysisFor(trackId: String): TrackAnalysis = results[trackId] ?: TrackAnalysis(trackId = trackId)
 
@@ -1095,6 +1143,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             lowEnergyCurve = shifted.lowEnergyCurve,
             vocalActivityMask = model?.vocalMask?.toList().orEmpty(),
             vocalProbability = shifted.vocalProbability,
+            // [KO] v1.12's planner reads these; a window pass left them empty, so it had no
+            // grid for the ending, no voice check and no silence trim.
+            headBeats = if (window == AnalysisWindow.HEAD) windowBeats(grid, shifted) else null,
+            tailBeats = if (window == AnalysisWindow.TAIL) windowBeats(grid, shifted) else null,
+            vocalWindows = model.vocalWindows,
+            levelWindows = listOfNotNull(model.levelWindow),
         )
     }
 
@@ -1185,6 +1239,8 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             durationSeconds = durationSeconds,
             grid = grid,
             entry = entry,
+            levelWindow = head.levelWindow,
+            vocalWindows = head.vocalWindows,
         )
     }
 
@@ -1543,8 +1599,7 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         // the opening and the ending only. A transition only ever reads the tail of the outgoing
         // track and the head of the incoming one, and a track is both of those at different
         // moments, so the middle is never decoded for this. Both models read the same decoded
-        // window, so its stereo buffer is paid for once. The spans match the loop mix's searches:
-        // its incoming loop is looked for in the first 45 s, its outgoing one in the last 60.
+        // window, so its stereo buffer is paid for once.
         val span = modelWindowSeconds()
         // Spans that the windows tile exactly, overlaps included: one window more
         // here is a whole extra pass of both models.
@@ -1656,10 +1711,12 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         val features: TrackFeatures.Features? = null,
         /** Where the decode really began (the extractor seeks to a sync sample at or before the ask). */
         val start: Double = 0.0,
-        /** The vocal model's raw output over this window, for the loop mix's vocal check. */
+        /** The vocal model's raw output over this window, for Automix's vocal check. */
         val vocalWindow: CurveWindow? = null,
-        /** RMS level over this window, for the loop mix's loudness check. */
+        /** RMS level over this window, for the energy and loudness checks. */
         val levelWindow: CurveWindow? = null,
+        /** [KO] As [vocalWindow], for a window pass, whose span takes the model several runs. */
+        val vocalWindows: List<CurveWindow> = emptyList(),
     )
 
     /**
@@ -1820,8 +1877,41 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             features = derived,
             start = actualStart,
             vocalWindow = vocalValues?.let { CurveWindow(actualStart, VocalSpectrogram.frameRate, it) },
-            levelWindow = if (features != null) levelCurve(stereo, actualStart) else null,
+            // Every region, the head pass's included: it is what says where a song's sound
+            // really starts (see MixPlanner.soundStart), and it costs one pass over the samples.
+            levelWindow = levelCurve(stereo, actualStart),
+            vocalWindows = if (deriveFeatures) windowVocals(stereo, actualStart, abort) else emptyList(),
         )
+    }
+
+    /**
+     * [KO] The vocal model's output over all of a window pass's region, one fixed-width
+     * run after another (two for the 45 s of either end). Only the pass that already
+     * holds the decoded audio runs it, so it costs no second decode.
+     */
+    private fun windowVocals(
+        stereo: AudioDecoder.StereoPcm,
+        actualStart: Double,
+        abort: () -> Boolean,
+    ): List<CurveWindow> {
+        if (!VocalSpectrogram.available) return emptyList()
+        val step = (modelWindowSeconds() * stereo.sampleRate).toInt()
+        if (step <= 0) return emptyList()
+        val windows = ArrayList<CurveWindow>()
+        var from = 0
+        while (from < stereo.left.size && !abort()) {
+            val to = minOf(from + step, stereo.left.size)
+            // Under a second left over says nothing the planner could use.
+            if (to - from < stereo.sampleRate) break
+            val values = vocals.track(
+                stereo.left.copyOfRange(from, to),
+                stereo.right.copyOfRange(from, to),
+                stereo.sampleRate,
+            ) ?: break
+            windows += CurveWindow(actualStart + from / stereo.sampleRate, VocalSpectrogram.frameRate, values)
+            from = to
+        }
+        return windows
     }
 
     /**
@@ -1954,49 +2044,6 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
         trackId = trackId,
         duration = durationSeconds,
     )
-
-    /**
-     * Stereo audio of [fromSeconds]..[toSeconds] of [trackId] at [sampleRate],
-     * for a loop mix deck, read off the copy analysis measured (so the deck's
-     * loop is cut from the same audio its downbeats were found in). Null for a
-     * source-backed track: its analysis reads a matched YouTube recording, not
-     * what the player plays, and a deck spliced in from another master would
-     * land off the song it takes over from. Blocking — call it off the main
-     * thread.
-     */
-    fun loopRegion(
-        trackId: String,
-        uri: Uri,
-        durationSeconds: Double,
-        fromSeconds: Double,
-        toSeconds: Double,
-        sampleRate: Int,
-    ): com.music.bitchord.playback.loopmix.LoopRegion? {
-        if (uri.getQueryParameter("v") == null && uri.authority == "source") return null
-        val began = SystemClock.elapsedRealtime()
-        val copy = runCatching { copyToRead(trackId, uri, durationSeconds) }.getOrNull() ?: return null
-        val (stereo, start) = copy.open()?.use { source ->
-            AudioDecoder.decodeRegionStereo(source, max(0.0, fromSeconds), toSeconds, abort = { stopped })
-        } ?: return null
-        if (stereo.left.isEmpty()) return null
-        val rate = sampleRate.toDouble()
-        val left: FloatArray
-        val right: FloatArray
-        if (abs(stereo.sampleRate - rate) > 0.5) {
-            left = MelSpectrogram.resample(stereo.left, stereo.sampleRate, rate) ?: return null
-            right = MelSpectrogram.resample(stereo.right, stereo.sampleRate, rate) ?: return null
-        } else {
-            left = stereo.left
-            right = stereo.right
-        }
-        Log.d(
-            TAG,
-            "Loop region $trackId from ${copy.key}: asked ${"%.2f".format(Locale.ROOT, fromSeconds)}s, " +
-                "got ${"%.3f".format(Locale.ROOT, start)}s + ${"%.2f".format(Locale.ROOT, left.size / rate)}s " +
-                "at ${stereo.sampleRate.toInt()}->$sampleRate Hz in ${SystemClock.elapsedRealtime() - began}ms",
-        )
-        return com.music.bitchord.playback.loopmix.LoopRegion(left, right, start)
-    }
 
     /**
      * A three-band waveform of [fromSeconds]..[toSeconds] of [trackId], for the

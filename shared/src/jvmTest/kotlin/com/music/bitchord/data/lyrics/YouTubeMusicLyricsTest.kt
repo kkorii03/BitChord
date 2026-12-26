@@ -151,4 +151,57 @@ class YouTubeMusicLyricsTest {
         )
         assertEquals(listOf("sooner", "later"), lines?.map { it.text })
     }
+
+    @Test
+    fun `a line of just a music note is an instrumental break`() {
+        val lines = timedLyrics(
+            page(
+                """
+                {"timedLyricsData":[
+                  {"lyricLine":"♪","cueRange":{"startTimeMilliseconds":"0","endTimeMilliseconds":"9000"}},
+                  {"lyricLine":"sung","cueRange":{"startTimeMilliseconds":"9000","endTimeMilliseconds":"12000"}},
+                  {"lyricLine":" ♪ ♫ ","cueRange":{"startTimeMilliseconds":"12000","endTimeMilliseconds":"20000"}},
+                  {"lyricLine":"🎶","cueRange":{"startTimeMilliseconds":"14000","endTimeMilliseconds":"20000"}},
+                  {"lyricLine":"♪ la la ♪","cueRange":{"startTimeMilliseconds":"20000","endTimeMilliseconds":"24000"}}
+                ]}
+                """.trimIndent(),
+            ),
+        )!!
+        // [KO] The notes around a sung line are taken off: they are not words to time.
+        assertEquals(listOf("", "sung", "", "la la"), lines.map { it.text })
+        assertEquals(listOf(true, false, true, false), lines.map { it.isGap })
+        assertEquals(12000L, lines[2].timeMs)
+    }
+
+    /** [KO] A pause too short for [MIN_GAP_MS] must not add a row between two sung lines. */
+    @Test
+    fun `a short note row does not interrupt the lines around it`() {
+        val lines = timedLyrics(
+            page(
+                """
+                {"timedLyricsData":[
+                  {"lyricLine":"one","cueRange":{"startTimeMilliseconds":"1000","endTimeMilliseconds":"4000"}},
+                  {"lyricLine":"♫","cueRange":{"startTimeMilliseconds":"4000","endTimeMilliseconds":"6000"}},
+                  {"lyricLine":"two","cueRange":{"startTimeMilliseconds":"6000","endTimeMilliseconds":"9000"}}
+                ]}
+                """.trimIndent(),
+            ),
+        )!!
+        assertEquals(listOf("one", "two"), lines.map { it.text })
+        assertEquals(listOf(1000L, 6000L), lines.map { it.timeMs })
+    }
+
+    @Test
+    fun `a song of only notes has no lyrics`() {
+        val lines = timedLyrics(
+            page(
+                """
+                {"timedLyricsData":[
+                  {"lyricLine":"♪","cueRange":{"startTimeMilliseconds":"0","endTimeMilliseconds":"9000"}}
+                ]}
+                """.trimIndent(),
+            ),
+        )
+        assertNull(lines)
+    }
 }

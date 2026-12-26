@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.ui.lockscreen.LockScreenAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,6 +82,9 @@ object LockScreenLyrics {
 
     private fun maybeShow(context: Context, hasTrack: Boolean, requireLocked: Boolean) {
         if (!AppSettings.lockScreenLyrics.value || !hasTrack || !canShow(context)) return
+        // The full lock screen player has its own lyrics; two activities over one
+        // keyguard would stack, and leaving one would only uncover the other.
+        if (AppSettings.lockScreenPlayer.value && LockScreenAccess.granted(context)) return
         if (inCall(context)) return
         if (requireLocked) {
             val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -95,7 +99,7 @@ object LockScreenLyrics {
             .onFailure { Log.w(TAG, "lock screen lyrics: start refused: ${it.message}") }
     }
 
-    private fun inCall(context: Context): Boolean {
+    internal fun inCall(context: Context): Boolean {
         val audio = context.getSystemService(AudioManager::class.java) ?: return false
         return audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION ||
             audio.mode == AudioManager.MODE_RINGTONE

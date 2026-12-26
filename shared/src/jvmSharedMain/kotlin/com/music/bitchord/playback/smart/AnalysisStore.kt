@@ -346,8 +346,11 @@ class AnalysisStore(
          * head window (they were the tail's only, so a stored track had no
          * bar near its start), and a window written off after failures is no
          * longer stored as if measured. Entries written before are dropped.
+         * 6 (12-26, [KO]): both ends' own beats, vocal and level windows, and an
+         * energy curve over both, which v1.12's mix planner reads. Entries written
+         * before have none of them, so the planner would mix blind on them for good.
          */
-        const val SCHEMA_VERSION = 5
+        const val SCHEMA_VERSION = 6
 
         /** A few thousand tracks' worth, at tens of kilobytes each. */
         const val MAX_ENTRIES = 2_000

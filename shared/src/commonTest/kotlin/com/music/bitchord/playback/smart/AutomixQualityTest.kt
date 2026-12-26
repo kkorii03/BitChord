@@ -2,14 +2,12 @@ package com.music.bitchord.playback.smart
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.math.pow
 
 /**
- * The pure half of the transition-quality pass: tempo alignment, key
- * compatibility, loudness matching, cue selection and the fields the planner
- * reports to the renderer and the log.
+ * The pure half of the transition-quality pass: loudness matching, and what a
+ * matched pair and a live pair get from the planner behind the fork's guards.
  */
 class AutomixQualityTest {
 
@@ -45,33 +43,6 @@ class AutomixQualityTest {
     }
 
     @Test
-    fun tempoAlignmentIsSymmetricInsideSixPercentAndNeverSlowsAFasterTrackFar() {
-        assertEquals(120.0 / 124.0, beatAlignmentRate(120.0, 124.0), 1e-3)
-        assertEquals(120.0 / 116.0, beatAlignmentRate(120.0, 116.0), 1e-3)
-        assertEquals(120.0 / 111.0, beatAlignmentRate(120.0, 111.0), 1e-3, "a slower track may still be sped up")
-        assertEquals(1.0, beatAlignmentRate(120.0, 130.0), 1e-6, "a faster track outside the window is left alone")
-        assertEquals(1.0, beatAlignmentRate(0.0, 120.0), 1e-6)
-        assertTrue(beatMatchable(120.0, 124.0))
-        assertTrue(beatMatchable(120.0, 111.0))
-        assertFalse(beatMatchable(120.0, 130.0))
-    }
-
-    @Test
-    fun keyRelationsCoverSameFifthRelativeAndClash() {
-        assertEquals(KeyRelation.SAME, keyRelation("C major", "C major"))
-        assertEquals(KeyRelation.PARALLEL, keyRelation("C major", "C minor"))
-        assertEquals(KeyRelation.RELATIVE, keyRelation("C major", "A minor"))
-        assertEquals(KeyRelation.FIFTH, keyRelation("C major", "G major"))
-        assertEquals(KeyRelation.FIFTH, keyRelation("C major", "F major"))
-        assertEquals(KeyRelation.NEAR, keyRelation("C major", "D major"))
-        assertEquals(KeyRelation.CLASH, keyRelation("C major", "F♯ major"))
-        assertEquals(KeyRelation.UNKNOWN, keyRelation("", "C major"))
-        assertTrue(keysCompatible("C major", "A minor"))
-        assertFalse(keysCompatible("C major", "F♯ major"))
-        assertFalse(keysCompatible("", "C major"))
-    }
-
-    @Test
     fun loudnessMatchTrimsTheLouderSideAndNeverBoosts() {
         val quieterIncoming = loudnessMatch(outgoingLufs = -9.0, incomingLufs = -13.0)
         assertEquals(1.0, quieterIncoming.incomingGain, 1e-6)
@@ -98,88 +69,42 @@ class AutomixQualityTest {
         assertEquals(1.0, incomingMissing.outgoingGain, 1e-6)
     }
 
-    @Test
-    fun incomingCueStaysInsideTheSkipCap() {
-        val next = track("next", 120.0)
-        val latest = latestIncomingCue(next.duration)
-        assertEquals(50.0, latest, 1e-6)
-        val cue = incomingCuePoint(next, latest)
-        assertTrue(cue <= latest, "cue $cue exceeded $latest")
-        assertTrue(next.downbeats.any { kotlin.math.abs(it - cue) < 1e-6 }, "cue $cue is not on a downbeat")
-    }
+    private fun plan(out: TrackAnalysis, into: TrackAnalysis, seamReason: String? = null) = KoMixGuards.plan(
+        MixPlanInput(
+            out = out, into = into, outId = out.trackId, inId = into.trackId,
+            outDurationSec = out.duration, inDurationSec = into.duration,
+            earliestOutSec = 10.0, seamReason = seamReason,
+        ),
+    )
 
     @Test
-    fun plannerReportsBeatPhraseKeyAndLoudness() {
+    fun aMatchedPairIsBeatMatchedAndLoudnessMatched() {
         val current = track("a", 120.0, loudnessLufs = -9.0)
         val next = track("b", 120.0, loudnessLufs = -13.0)
-        val plan = planTransition(
-            analysis = current,
-            nextAnalysis = next,
-            currentTrack = TransitionTrackInfo("a", 200_000),
-            nextTrack = TransitionTrackInfo("b", 200_000),
-            currentTime = 10.0,
-            duration = 200.0,
-            mode = CrossfadeMode.SMART,
-            advanced = true,
-        )
-        assertTrue(plan.beatAligned, "matched grids should report beatAligned")
-        assertEquals(KeyRelation.SAME, plan.keyRelation)
-        assertTrue(plan.keyCompatible)
-        assertEquals(4.0, plan.loudnessGainDb, 1e-6)
-        assertEquals(1.0, plan.incomingGain, 1e-6)
-        assertEquals(10.0.pow(-4.0 / 20.0), plan.outgoingGain, 1e-6)
+        val plan = plan(current, next)
+        assertTrue(plan.style.beatMatched, "matched grids got ${plan.describe}")
+        assertEquals(1.0, plan.rate, 1e-6)
+        val phrase = (plan.mixOutSec - 0.5) / 2.0
+        assertEquals(phrase, kotlin.math.round(phrase), 1e-6, "the blend opens on a downbeat")
+
+        val loudness = KoMixGuards.loudnessMatch(MixPlanner.toTransitionPlan(plan), current, next)
+        assertEquals(4.0, loudness.gainDb, 1e-6)
+        assertEquals(1.0, loudness.incomingGain, 1e-6)
+        assertEquals(10.0.pow(-4.0 / 20.0), loudness.outgoingGain, 1e-6)
     }
 
     @Test
-    fun characterFollowsMaterialAndText() {
-        val calm = track("calm", 90.0)
-        assertEquals(TransitionCharacter.CALM, transitionCharacter(calm, calm, null, null, "content_end"))
-
-        val dance = track("dance", 128.0)
-        assertEquals(TransitionCharacter.RHYTHMIC, transitionCharacter(dance, dance, null, null, "content_end"))
-
-        val live = track("live", 120.0)
-        val liveInfo = TransitionTrackInfo("live", 200_000, title = "Live at Wembley")
-        assertEquals(
-            TransitionCharacter.GAPLESS,
-            transitionCharacter(live, live, liveInfo, null, "content_end"),
+    fun aLivePairIsJoinedGaplesslyAndNotLoudnessMatched() {
+        val current = track("live", 120.0, loudnessLufs = -9.0)
+        val next = track("next", 120.0, loudnessLufs = -13.0)
+        val reason = KoMixGuards.seamReason(
+            current, current.duration,
+            KoMixGuards.TrackText(title = "Live at Wembley"),
+            KoMixGuards.TrackText(title = "Next"),
         )
-    }
-
-    @Test
-    fun livePairPlansAShortGaplessHandoff() {
-        val current = track("live", 120.0)
-        val next = track("next", 120.0)
-        val plan = planTransition(
-            analysis = current,
-            nextAnalysis = next,
-            currentTrack = TransitionTrackInfo("live", 200_000, title = "Live at Wembley"),
-            nextTrack = TransitionTrackInfo("next", 200_000),
-            currentTime = 10.0,
-            duration = 200.0,
-            mode = CrossfadeMode.SMART,
-            advanced = true,
-        )
+        val plan = MixPlanner.toTransitionPlan(plan(current, next, reason))
         assertEquals(TransitionStyle.GAPLESS, plan.transitionStyle)
         assertTrue(plan.fadeSeconds <= 0.12, "gapless should be a handoff, not a blend")
-    }
-
-    @Test
-    fun fixedPhrasePlanReportsPhraseAndBeatAlignment() {
-        val current = track("a", 120.0)
-        val next = track("b", 120.0)
-        val plan = planTransition(
-            analysis = current,
-            nextAnalysis = next,
-            currentTrack = TransitionTrackInfo("a", 200_000),
-            nextTrack = TransitionTrackInfo("b", 200_000),
-            currentTime = 10.0,
-            duration = 200.0,
-            mode = CrossfadeMode.SMART,
-            advanced = true,
-            phraseBars = PHRASE_BARS_SHORT,
-        )
-        assertTrue(plan.phraseAligned, "an 8-bar plan opens on a phrase boundary")
-        assertTrue(plan.beatAligned, "an 8-bar plan on matched tempi is beat-aligned")
+        assertEquals(LoudnessMatch(), KoMixGuards.loudnessMatch(plan, current, next))
     }
 }

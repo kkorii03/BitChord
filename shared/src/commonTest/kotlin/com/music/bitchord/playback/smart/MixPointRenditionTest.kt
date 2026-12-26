@@ -39,16 +39,13 @@ class MixPointRenditionTest {
     }
 
     private fun plan(current: TrackAnalysis, next: TrackAnalysis, length: Double): TransitionPlan =
-        planTransition(
-            analysis = current,
-            nextAnalysis = next,
-            currentTrack = TransitionTrackInfo(current.trackId, (length * 1000).toLong()),
-            nextTrack = TransitionTrackInfo(next.trackId, (next.duration * 1000).toLong()),
-            currentTime = 79.0,
-            duration = length,
-            fadeSeconds = 6.0,
-            mode = CrossfadeMode.SMART,
-            advanced = true,
+        MixPlanner.toTransitionPlan(
+            KoMixGuards.plan(
+                MixPlanInput(
+                    out = current, into = next, outId = current.trackId, inId = next.trackId,
+                    outDurationSec = length, inDurationSec = next.duration, earliestOutSec = 79.0,
+                ),
+            ),
         )
 
     @Test
@@ -86,8 +83,9 @@ class MixPointRenditionTest {
 
         val plan = plan(current, next, length = 173.0)
 
-        assertTrue(plan.transitionStart > 150.0, "start=${plan.transitionStart}")
-        assertFalse(plan.blocked)
+        assertTrue(plan.transitionStart >= 129.0, "start=${plan.transitionStart}")
+        assertTrue(plan.markerVisible)
+        assertEquals(TransitionStyle.DJ_BLEND, plan.transitionStyle)
     }
 
     @Test

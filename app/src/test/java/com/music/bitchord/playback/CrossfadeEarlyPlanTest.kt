@@ -1,10 +1,9 @@
 package com.music.bitchord.playback
 
 import com.music.bitchord.playback.smart.AutomixWorkPolicy
-import com.music.bitchord.playback.smart.CrossfadeMode
+import com.music.bitchord.playback.smart.KoMixGuards
+import com.music.bitchord.playback.smart.MixPlanInput
 import com.music.bitchord.playback.smart.TrackAnalysis
-import com.music.bitchord.playback.smart.TransitionTrackInfo
-import com.music.bitchord.playback.smart.planTransition
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,22 +29,26 @@ class CrossfadeEarlyPlanTest {
 
     @Test
     fun `an unshifted tail content end falls back to the end of the track`() {
-        val plan = planTransition(
-            analysis = analysed(contentEnd = 24.0),
-            nextAnalysis = analysed(contentEnd = 180.0, duration = 200.0).copy(trackId = "in"),
-            currentTrack = TransitionTrackInfo("out", 300_000),
-            nextTrack = TransitionTrackInfo("in", 200_000),
-            currentTime = 12.0,
-            duration = 300.0,
-            fadeSeconds = 10.746,
-            mode = CrossfadeMode.SMART,
-            advanced = true,
+        val out = analysed(contentEnd = 24.0)
+        val into = analysed(contentEnd = 180.0, duration = 200.0).copy(trackId = "in")
+        val plan = KoMixGuards.plan(
+            MixPlanInput(
+                out = out,
+                into = into,
+                outId = "out",
+                inId = "in",
+                outDurationSec = 300.0,
+                inDurationSec = 200.0,
+                earliestOutSec = 12.0,
+            ),
         )
-        assertFalse("planner kept a mid-track exit, start=${plan.transitionStart}", plan.blocked)
-        assertTrue(
-            "planner put the mix at ${plan.transitionStart}, not in the real outro",
-            plan.transitionStart >= 280.0,
+        assertFalse(
+            "planner kept a mid-track exit, start=${plan.mixOutSec}",
+            AutomixWorkPolicy.smartArmTooEarly(
+                (plan.mixOutSec * 1000).toLong(), 300_000L, (plan.durationSec * 1000).toLong(),
+            ),
         )
+        assertTrue("planner put the mix at ${plan.mixOutSec}, not in the real outro", plan.mixOutSec >= 280.0)
     }
 
     @Test

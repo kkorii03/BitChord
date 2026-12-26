@@ -17,6 +17,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
 import androidx.media3.datasource.cache.CacheWriter
@@ -133,6 +134,17 @@ object AudioCache {
      * as that question can be asked, not to be worth anything on its own.
      */
     private const val LOCK_PROBE_BYTES = 64L * 1024
+
+    /**
+     * How much a cache writer holds before committing it to disk where other
+     * readers can see it. Media3's default is 5 MiB — more than most whole
+     * songs here — so a track the player was preloading stayed invisible for
+     * as long as its paused load kept the entry open: Automix's analyzer saw
+     * nothing cached, its own fetch lost the entry's lock and wrote nothing,
+     * and the next song sat on "waiting" until a seek dropped the preload and
+     * the bytes were finally committed. At 1 MiB they show up as they arrive.
+     */
+    private const val FRAGMENT_BYTES = 1L * 1024 * 1024
 
     /**
      * How far into a rendition [cachedPrefixBytes] looks when its real length
@@ -1754,9 +1766,13 @@ object AudioCache {
             .onFailure { TrackLog.d(TAG, "cache entry $key still in use: ${it.message}", about = videoId) }
     }
 
+    /** Commits every [FRAGMENT_BYTES], so what one reader writes another can read soon after. */
+    private fun cacheSink() = CacheDataSink.Factory().setCache(cache).setFragmentSize(FRAGMENT_BYTES)
+
     private fun cacheFactory(upstream: DataSource.Factory, awaitingFirstSound: (String) -> Boolean): DataSource.Factory = DataSource.Factory {
         val inner = CacheDataSource.Factory()
             .setCache(cache)
+            .setCacheWriteDataSinkFactory(cacheSink())
             .setUpstreamDataSourceFactory(upstream)
             .setCacheKeyFactory(keyFactory)
             // A cache write that fails (full disk, evicted mid-write) should drop
@@ -1806,6 +1822,7 @@ object AudioCache {
      */
     private fun readAheadCacheFactory(upstream: DataSource.Factory) = CacheDataSource.Factory()
         .setCache(cache)
+        .setCacheWriteDataSinkFactory(cacheSink())
         .setUpstreamDataSourceFactory(upstream)
         .setCacheKeyFactory(keyFactory)
 
@@ -1981,6 +1998,7 @@ object AudioCache {
         val upstream = upstreamFactory ?: return null
         val factory = CacheDataSource.Factory()
             .setCache(opened)
+            .setCacheWriteDataSinkFactory(cacheSink())
             .setUpstreamDataSourceFactory(upstream)
             .setCacheKeyFactory { videoId }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -2100,7 +2118,10 @@ object AudioCache {
                     if (addon == null) DirectSourceGate.startedOnYouTube(id, upcoming.target)
                 }
             } else com.music.bitchord.ko.KoReplayAhead.start(id, upcoming.target) // [KO] replay-ahead: still pinned to YouTube from an earlier play
-            fetch(id, 0, PRELOAD_BYTES)
+            val chosen = StreamChoice.of(id)
+            if (chosen == null || !com.music.bitchord.playback.StreamContainer.isManifest(chosen.url)) {
+                fetch(id, 0, PRELOAD_BYTES)
+            }
         }
     }
 

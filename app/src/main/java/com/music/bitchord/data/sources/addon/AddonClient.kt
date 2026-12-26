@@ -504,12 +504,16 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
             // park one coroutine per track and wake them all on the same instant,
             // against the very host that asked to be left alone. Past what a
             // caller could wait it is refused instead, and the host's rest stands
-            // for the next attempt.
-            val quietMs = quietUntilMs - System.currentTimeMillis()
-            if (quietMs > HqRetryPolicy.MAX_WAIT_MS) {
-                throw AddonUnavailable(QUIET_MESSAGE, restUntilMs = quietUntilMs)
+            // for the next attempt. Read again after each wait: a sibling request
+            // may have been told a longer one meanwhile.
+            while (true) {
+                val quietMs = quietUntilMs - System.currentTimeMillis()
+                if (quietMs <= 0) break
+                if (quietMs > HqRetryPolicy.MAX_WAIT_MS) {
+                    throw AddonUnavailable(QUIET_MESSAGE, restUntilMs = quietUntilMs)
+                }
+                delay(quietMs)
             }
-            if (quietMs > 0) delay(quietMs)
 
             // [KO] health and rests stay keyed by the addon's own host, also
             // after a redirect: the addon is the source being judged.
@@ -735,12 +739,6 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
         runCatching { authHeaders(baseUrl, rejectedToken = null); Unit }
             .onFailure { if (it is CancellationException) throw it }
 
-    /** How long to wait after a 429, from the header when it sent one. */
-    private fun retryAfterMs(header: String?, attempt: Int): Long {
-        val stated = header?.trim()?.toDoubleOrNull()?.times(1000)?.toLong()
-        return (stated ?: (BACKOFF_BASE_MS shl attempt)).coerceIn(BACKOFF_BASE_MS, BACKOFF_CAP_MS)
-    }
-
     // ── Lifecycle ─────────────────────────────────────────────────────────
 
     /**
@@ -900,7 +898,6 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
          */
         const val STREAM_TTL_MS = 5 * 60 * 1000L
 
-        private const val MAX_RETRIES = 2
         private const val MAX_REDIRECTS = 3
 
         /** [body]'s "send again now": an auth handshake, not back-pressure. */
@@ -908,8 +905,6 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
 
         /** The `error="..."` parameter of a `WWW-Authenticate: BitChord` challenge. */
         private val AUTH_ERROR = Regex("""error="([^"]*)"""")
-        private const val BACKOFF_BASE_MS = 500L
-        private const val BACKOFF_CAP_MS = 8_000L
 
         private val USER_AGENT = "BitChord/v${com.music.bitchord.BuildConfig.VERSION_NAME}"
 

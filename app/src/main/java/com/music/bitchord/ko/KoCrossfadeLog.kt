@@ -5,9 +5,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.playback.CrossfadeSkipReason
+import com.music.bitchord.playback.smart.KoMixGuards
 import com.music.bitchord.playback.smart.TrackAnalysis
 import com.music.bitchord.playback.smart.TransitionPlan
-import com.music.bitchord.playback.smart.TransitionStyle
 import java.util.Locale
 
 /**
@@ -45,23 +45,17 @@ internal object KoCrossfadeLog {
         currentAnalysis: TrackAnalysis,
         nextAnalysis: TrackAnalysis,
     ) {
+        val loudness = KoMixGuards.loudnessMatch(plan, currentAnalysis, nextAnalysis)
         Log.d(
             tag,
             "automix: ${currentItem.mediaId}->${nextItem.mediaId} " +
-                "beatAligned=${if (plan.beatAligned) "y" else "n"} " +
-                "phrase=${if (plan.phraseAligned) "y" else "n"} " +
-                "key=${plan.keyRelation.wire} " +
+                "style=${plan.mixStyle} bars=${plan.transitionBeats / 4} " +
+                "rate=${"%.3f".format(Locale.ROOT, plan.incomingPlaybackRate)} " +
                 "keyRaw=${currentAnalysis.key}/${nextAnalysis.key} " +
                 "keyConf=${"%.2f".format(Locale.ROOT, currentAnalysis.keyConfidence)}/" +
                 "${"%.2f".format(Locale.ROOT, nextAnalysis.keyConfidence)} " +
-                "loudness=${"%+.1f".format(Locale.ROOT, plan.loudnessGainDb)}dB " +
-                "style=${plan.transitionStyle.name.lowercase(Locale.ROOT)}" +
-                (if (plan.transitionStyle == TransitionStyle.DJ_FILTER) {
-                    "/${plan.filterVariant.name.lowercase(Locale.ROOT)}"
-                } else {
-                    ""
-                }) +
-                " character=${plan.character.wire}",
+                "loudness=${"%+.1f".format(Locale.ROOT, loudness.gainDb)}dB " +
+                "why=${plan.reason}",
         )
     }
 

@@ -11,6 +11,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     CONTENT_PREFERENCES(R.string.content_preferences),
     APPEARANCE(R.string.appearance),
     LYRICS(R.string.settings_lyrics),
+    LOCK_SCREEN(R.string.lock_screen), // [KO] up112: upstream lock screen player page
     PERFORMANCE(R.string.performance),
     LOCAL_MUSIC(R.string.local_music),
     STORAGE(R.string.storage),
@@ -28,6 +29,7 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             CONTENT_PREFERENCES -> SfIcons.Video
             APPEARANCE -> SfIcons.Appearance
             LYRICS -> SfIcons.Notes
+            LOCK_SCREEN -> SfIcons.Lock
             PERFORMANCE -> SfIcons.Performance
             LOCAL_MUSIC -> SfIcons.LibraryMusic
             STORAGE -> SfIcons.Storage

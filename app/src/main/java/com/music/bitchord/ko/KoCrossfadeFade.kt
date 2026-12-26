@@ -5,17 +5,32 @@ import com.music.bitchord.playback.CrossfadeController
 /**
  * [KO] crossfade-fade
  *
- * The production fader pair with the transition-only loudness match, and the
- * per-quarter gain samples kept for the end log.
+ * The planned style's own faders with the transition-only loudness match, and
+ * the per-quarter gain samples kept for the end log. An echo out leaves the
+ * outgoing fader open: the filter's echo is what takes that song away.
  */
 internal fun CrossfadeController.koFadeGainsAt(progress: Float): KoCrossfadeGain.Gains =
     KoCrossfadeGain.Gains(
-        incoming = (KoCrossfadeGain.mixRise(progress) * koMatchGain(render.incomingGain, progress)).coerceIn(0f, 1f),
-        outgoing = (KoCrossfadeGain.mixFall(progress) * koMatchGain(render.outgoingGain, progress)).coerceIn(0f, 1f),
+        incoming = (lanes.gain(false, progress) * koMatchGain(lanes.match.incomingGain, progress)).coerceIn(0f, 1f),
+        outgoing = (
+            (if (lanes.echo) 1f else lanes.gain(true, progress)) *
+                koMatchGain(lanes.match.outgoingGain, progress, easeIn = true)
+            ).coerceIn(0f, 1f),
     )
 
-internal fun CrossfadeController.koMatchGain(planned: Double, progress: Float): Float {
-    val weight = ((1f - progress) / CrossfadeController.LOUDNESS_MATCH_RELEASE).coerceIn(0f, 1f).toDouble()
+/**
+ * The loudness match at [progress]: eased back to unity over the last
+ * [CrossfadeController.LOUDNESS_MATCH_RELEASE] of the blend, so nothing steps
+ * at the end. [easeIn] is for the outgoing song, which is already being heard
+ * at its own level: some v1.12 styles hold its fader at full well into the
+ * blend, and the match then dropped it by up to 6 dB on the first tick.
+ */
+internal fun koMatchGain(planned: Double, progress: Float, easeIn: Boolean = false): Float {
+    val release = CrossfadeController.LOUDNESS_MATCH_RELEASE
+    val weight = minOf(
+        ((1f - progress) / release).coerceIn(0f, 1f),
+        if (easeIn) (progress / release).coerceIn(0f, 1f) else 1f,
+    ).toDouble()
     return (1.0 + (planned - 1.0) * weight).toFloat().coerceIn(0f, 1f)
 }
 

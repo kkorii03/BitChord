@@ -157,7 +157,6 @@ class AutomixWorkPolicyTest {
     fun `the marker needs a plan, a duration and both sides measured`() {
         assertTrue(
             AutomixWorkPolicy.markerVisible(
-                blocked = false,
                 markerVisible = true,
                 durationMs = 180_000L,
                 currentAnalysed = true,
@@ -165,19 +164,16 @@ class AutomixWorkPolicyTest {
             ),
         )
         assertFalse(
-            AutomixWorkPolicy.markerVisible(false, true, 180_000L, true, nextEnterable = false),
+            AutomixWorkPolicy.markerVisible(true, 180_000L, true, nextEnterable = false),
         )
         assertFalse(
-            AutomixWorkPolicy.markerVisible(false, true, 180_000L, currentAnalysed = false, true),
+            AutomixWorkPolicy.markerVisible(true, 180_000L, currentAnalysed = false, true),
         )
         assertFalse(
-            AutomixWorkPolicy.markerVisible(false, true, durationMs = 0L, true, true),
+            AutomixWorkPolicy.markerVisible(true, durationMs = 0L, true, true),
         )
         assertFalse(
-            AutomixWorkPolicy.markerVisible(false, markerVisible = false, 180_000L, true, true),
-        )
-        assertFalse(
-            AutomixWorkPolicy.markerVisible(blocked = true, true, 180_000L, true, true),
+            AutomixWorkPolicy.markerVisible(markerVisible = false, 180_000L, true, true),
         )
     }
 
@@ -188,7 +184,6 @@ class AutomixWorkPolicyTest {
         // hid it for the whole song.
         assertTrue(
             AutomixWorkPolicy.markerVisible(
-                blocked = false,
                 markerVisible = true,
                 durationMs = 180_000L,
                 currentAnalysed = true,

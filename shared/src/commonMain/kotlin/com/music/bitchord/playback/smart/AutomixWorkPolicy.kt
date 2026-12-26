@@ -119,12 +119,11 @@ object AutomixWorkPolicy {
      * nothing prefetches that track until this same plan opens the window.
      */
     fun markerVisible(
-        blocked: Boolean,
         markerVisible: Boolean,
         durationMs: Long,
         currentAnalysed: Boolean,
         nextEnterable: Boolean,
-    ): Boolean = !blocked && markerVisible && durationMs > 0L && currentAnalysed && nextEnterable
+    ): Boolean = markerVisible && durationMs > 0L && currentAnalysed && nextEnterable
 
     /**
      * [EARLY_MIX_GUARD_MS] is the largest legitimate gap between where a smart

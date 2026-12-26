@@ -282,6 +282,11 @@ fun DiscordLoginScreen(
                         // client we're sitting on doesn't flash up as the
                         // overlay tears down.
                         view.visibility = View.GONE
+                        // The web client stops here. Left running it opens a
+                        // gateway session of its own on the same token, beside
+                        // the one PlaybackService opens with it.
+                        view.stopLoading()
+                        view.loadUrl("about:blank")
                         onTokenCaptured(token)
                         return true
                     }
@@ -293,7 +298,9 @@ fun DiscordLoginScreen(
         },
         onRelease = { view ->
             // Closing the login screen must tear down the renderer and the JS
-            // client running inside it, not just drop the view from Compose.
+            // client running inside it, not just drop the view from Compose:
+            // removed from the screen is not stopped, and a detached WebView
+            // keeps Discord's client running for as long as it lives.
             if (webView === view) webView = null
             runCatching {
                 view.stopLoading()

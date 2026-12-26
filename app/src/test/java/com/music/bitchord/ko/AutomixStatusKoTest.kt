@@ -1,12 +1,8 @@
 package com.music.bitchord.ko
 
-import com.music.bitchord.ko.AutomixStatusKo.Check
 import com.music.bitchord.ko.AutomixStatusKo.Label
 import com.music.bitchord.ko.AutomixStatusKo.Language
-import com.music.bitchord.ko.AutomixStatusKo.Loop
-import com.music.bitchord.ko.AutomixStatusKo.LoopStage
 import com.music.bitchord.ko.AutomixStatusKo.Status
-import com.music.bitchord.ko.AutomixStatusKo.Style
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,17 +71,6 @@ class AutomixStatusKoTest {
         assertFalse(KoMixPreviewWhy.refusesPausedMarker("no-duration-yet"))
     }
 
-    private val loop = Loop(
-        outBars = 4,
-        outCheck = Check.LYRICS,
-        inBars = 2,
-        inCheck = Check.MASK,
-        fromBpm = 111,
-        toBpm = 85,
-        rampBars = 11,
-        fold = 1.0,
-    )
-
     @Test
     fun `english waiting and none are unchanged`() {
         assertEquals(
@@ -141,99 +126,69 @@ class AutomixStatusKoTest {
     }
 
     @Test
-    fun `english loop mix stages are unchanged`() {
+    fun `an english mix line reads as upstream's`() {
         assertEquals(
-            "Automix · loop mix in 12 s · out 4-bar, clear by lyrics · in 2-bar, clear by mask · 111 → 85 BPM over 11 bars",
-            render(Language.EN, Status.LoopMix(LoopStage.In(12), loop)),
+            "Automix · Bass swap in 12 s · 16 bars · next at 1.020× · groove: one tempo, keys and vocals clear",
+            render(Language.EN, mix("bass-swap", "Bass swap", 12, bars = 16, rate = 1.02)),
         )
         assertEquals(
-            "Automix · looping · out 4-bar, clear by lyrics · in 2-bar, clear by mask · 111 → 85 BPM over 11 bars · handover +12.3 ms",
-            render(Language.EN, Status.LoopMix(LoopStage.Looping, loop, handoverMs = 12.34)),
+            "Automix · Bass swap now · 16 bars · same tempo · groove: one tempo, keys and vocals clear",
+            render(Language.EN, mix("bass-swap", "Bass swap", null, bars = 16, rate = 1.0)),
         )
         assertEquals(
-            "Automix · letting go · out 4-bar, clear by lyrics · in 2-bar, clear by mask · 111 → 85 BPM over 11 bars",
-            render(Language.EN, Status.LoopMix(LoopStage.LettingGo, loop)),
-        )
-        assertEquals(
-            "Automix · loop mix in 8 s · out 4-bar, clear by lyrics · in 2-bar, clear by mask · 111 → 85 BPM over 11 bars",
-            render(Language.EN, Status.PlannedLoop(8, loop)),
-        )
-    }
-
-    @Test
-    fun `korean loop mix stages use loop nouns`() {
-        assertEquals(
-            "자동 믹스 · 루프 믹스 12초 후 · 아웃 4마디, 가사로 확인 · 인 2마디, 마스크로 확인 · 111 → 85 BPM, 11마디에 걸쳐",
-            render(Language.KO, Status.LoopMix(LoopStage.In(12), loop)),
-        )
-        assertEquals(
-            "자동 믹스 · 루프 중 · 아웃 4마디, 가사로 확인 · 인 2마디, 마스크로 확인 · 111 → 85 BPM, 11마디에 걸쳐 · 인계 +12.3 ms",
-            render(Language.KO, Status.LoopMix(LoopStage.Looping, loop, handoverMs = 12.34)),
-        )
-        assertEquals(
-            "자동 믹스 · 넘겨주는 중 · 아웃 4마디, 가사로 확인 · 인 2마디, 마스크로 확인 · 111 → 85 BPM, 11마디에 걸쳐",
-            render(Language.KO, Status.LoopMix(LoopStage.LettingGo, loop)),
-        )
-        assertEquals(
-            "자동 믹스 · 루프 믹스 8초 후 · 아웃 4마디, 가사로 확인 · 인 2마디, 마스크로 확인 · 111 → 85 BPM, 11마디에 걸쳐",
-            render(Language.KO, Status.PlannedLoop(8, loop)),
+            "Automix · Crossfade in 5 s · 6.5 s · fallback: not analysed in time",
+            render(
+                Language.EN,
+                mix("crossfade", "Crossfade", 5, bars = 0, reasons = listOf("fallback", "not analysed in time")),
+            ),
         )
     }
 
     @Test
-    fun `english crossfade is unchanged`() {
+    fun `a korean mix line names the style and why`() {
         assertEquals(
-            "Automix · crossfading in 5 s · 8 s · tempo-distance · no loop: no grid on the incoming song",
-            render(Language.EN, fade(Style.CROSSFADE, secondsFromNow = 5, noLoop = "no grid on the incoming song")),
+            "자동 믹스 · 베이스 교체 12초 후 · 16마디 · 다음 곡 1.020배 · 템포와 조성이 잘 맞음",
+            render(Language.KO, mix("bass-swap", "Bass swap", 12, bars = 16, rate = 1.02)),
         )
         assertEquals(
-            "Automix · crossfading now · 8 s",
-            render(Language.EN, fade(Style.CROSSFADE, secondsFromNow = null, reason = null, noLoop = null)),
-        )
-    }
-
-    @Test
-    fun `korean crossfade uses seconds and loop phrases`() {
-        assertEquals(
-            "자동 믹스 · 크로스페이드 5초 후 · 8초 · 템포 차이 · 루프 없음",
-            render(Language.KO, fade(Style.CROSSFADE, secondsFromNow = 5, noLoop = "no grid on the incoming song")),
-        )
-        assertEquals(
-            "자동 믹스 · 크로스페이드 지금 · 8초",
-            render(Language.KO, fade(Style.CROSSFADE, secondsFromNow = null, reason = null, noLoop = null)),
+            "자동 믹스 · 크로스페이드 5초 후 · 6.5초 · 분석 전",
+            render(
+                Language.KO,
+                mix("crossfade", "Crossfade", 5, bars = 0, reasons = listOf("fallback", "not analysed in time")),
+            ),
         )
     }
 
     @Test
-    fun `english filter and mix are unchanged`() {
+    fun `korean leaves out a reason it does not know`() {
         assertEquals(
-            "Automix · filter mix now · 6.5 s · tempo-distance",
-            render(Language.EN, fade(Style.FILTER, secondsFromNow = null)),
-        )
-        assertEquals(
-            "Automix · mixing in 3 s · 4 bars · next at 1.020×",
-            render(Language.EN, fade(Style.MIX, secondsFromNow = 3, rate = 1.02)),
-        )
-        assertEquals(
-            "Automix · mixing now · 4 bars · same tempo",
-            render(Language.EN, fade(Style.MIX, secondsFromNow = null, rate = 1.0, reason = null)),
+            "자동 믹스 · 필터 스윕 지금 · 8마디 · 같은 템포",
+            render(
+                Language.KO,
+                mix("filter-sweep", "Filter sweep", null, bars = 8, reasons = listOf("groove", "something new")),
+            ),
         )
     }
 
     @Test
-    fun `korean filter and mix use Korean nouns and a rate`() {
+    fun `every mix style has a Korean name`() {
+        for (style in com.music.bitchord.playback.smart.MixStyleId.entries) {
+            val line = render(Language.KO, mix(style.id, "x", 3, bars = 0))
+            assertFalse("no Korean name for ${style.id}: $line", line.startsWith("자동 믹스 · 믹스 "))
+        }
+    }
+
+    @Test
+    fun `a gapless join says why`() {
         assertEquals(
-            "자동 믹스 · 필터 믹스 지금 · 6.5초 · 템포 차이",
-            render(Language.KO, fade(Style.FILTER, secondsFromNow = null)),
+            "Automix · gapless join in 9 s · same album",
+            render(Language.EN, Status.Seam(9, "same album: gapless")),
         )
         assertEquals(
-            "자동 믹스 · 믹스 3초 후 · 4마디 · 다음 곡 1.020배",
-            render(Language.KO, fade(Style.MIX, secondsFromNow = 3, rate = 1.02)),
+            "자동 믹스 · 끊김 없이 연결 9초 후 · 같은 앨범",
+            render(Language.KO, Status.Seam(9, "same album: gapless")),
         )
-        assertEquals(
-            "자동 믹스 · 믹스 지금 · 4마디 · 같은 템포",
-            render(Language.KO, fade(Style.MIX, secondsFromNow = null, rate = 1.0, reason = null)),
-        )
+        assertEquals("자동 믹스 · 끊김 없이 연결 지금", render(Language.KO, Status.Seam(null, null)))
     }
 
     @Test
@@ -246,13 +201,10 @@ class AutomixStatusKoTest {
         val lines = listOf(
             render(Language.KO, Status.Analysis(Label.Waiting, Label.None)),
             render(Language.KO, Status.Analysis(Label.Analysing, Label.Failed)),
-            render(Language.KO, Status.LoopMix(LoopStage.In(12), loop, handoverMs = 12.34)),
-            render(Language.KO, Status.LoopMix(LoopStage.Looping, loop)),
-            render(Language.KO, Status.LoopMix(LoopStage.LettingGo, loop)),
-            render(Language.KO, Status.PlannedLoop(8, loop)),
-            render(Language.KO, fade(Style.CROSSFADE, secondsFromNow = 5, noLoop = "no grid on the incoming song")),
-            render(Language.KO, fade(Style.FILTER, secondsFromNow = null)),
-            render(Language.KO, fade(Style.MIX, secondsFromNow = 3, rate = 1.02)),
+            render(Language.KO, Status.Seam(9, "same album: gapless")),
+            render(Language.KO, Status.Seam(null, "seeked just before the mix: gapless")),
+            render(Language.KO, mix("bass-swap", "Bass swap", 12, bars = 16, rate = 1.02)),
+            render(Language.KO, mix("crossfade", "Crossfade", null, bars = 0)),
         )
         for (line in lines) {
             val found = casual.firstOrNull { line.contains(it) }
@@ -269,20 +221,22 @@ class AutomixStatusKoTest {
         assertTrue(AutomixStatusKo.languageFor("ko") == Language.KO)
     }
 
-    private fun fade(
-        style: Style,
+    private fun mix(
+        styleId: String,
+        styleName: String,
         secondsFromNow: Int?,
+        bars: Int,
         rate: Double = 1.0,
-        reason: String? = "tempo-distance",
-        noLoop: String? = null,
-    ) = Status.Fade(
-        style = style,
+        reasons: List<String> = listOf("groove", "one tempo, keys and vocals clear"),
+    ) = Status.Mix(
+        styleId = styleId,
+        styleName = styleName,
         secondsFromNow = secondsFromNow,
-        fadeSeconds = if (style == Style.FILTER) 6.5 else 8.0,
-        bars = if (style == Style.CROSSFADE || style == Style.FILTER) 0 else 4,
+        fadeSeconds = 6.5,
+        bars = bars,
+        beatMatched = bars > 0,
         incomingRate = rate,
-        reason = reason,
-        noLoop = noLoop,
+        reasons = reasons,
     )
 
     private fun render(language: Language, status: Status): String =
